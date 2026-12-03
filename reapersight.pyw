@@ -1,0 +1,984 @@
+"""
+ReaperSight: прицел-оверлей для любых шутеров. Встроенные и свои прицелы,
+скрытие по зажатой кнопке. Windows, Python 3.8+, сторонние библиотеки не нужны.
+Запуск: двойной щелчок по reapersight.pyw (откроется без консоли)
+"""
+import json
+import math
+import os
+import sys
+import time
+import ctypes
+import tkinter as tk
+from tkinter import colorchooser
+
+if getattr(sys, "frozen", False):
+    # собранная версия (.exe / установщик): данные в %APPDATA%\ReaperSight, туда можно писать всегда
+    DATA_DIR = os.path.join(os.environ.get("APPDATA") or os.path.dirname(sys.executable), "ReaperSight")
+else:
+    DATA_DIR = os.path.dirname(os.path.abspath(__file__))
+os.makedirs(DATA_DIR, exist_ok=True)
+DB_FILE = os.path.join(DATA_DIR, "crosshairs.json")
+SETTINGS_FILE = os.path.join(DATA_DIR, "settings.json")
+
+IS_WIN = sys.platform == "win32"
+user32 = ctypes.windll.user32 if IS_WIN else None
+
+# ---------- тема ----------
+W, H = 880, 704
+BG_TOP, BG_BOT = "#0a0b11", "#151729"
+CARD, CARD_HI, BORDER = "#171a28", "#20243a", "#2a2f47"
+TEXT, MUTED = "#eef0f8", "#8088a6"
+ACC1, ACC2 = "#7c5cff", "#38bdf8"
+TRACK = "#2a2f47"
+PREV1, PREV2 = "#0c101c", "#1a2140"
+
+
+def F(size, bold=False):
+    return ("Segoe UI", -size, "bold" if bold else "normal")   # пиксельные размеры, не зависят от DPI
+
+
+ICON_48 = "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"
+ICON_64 = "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"
+
+TRANSPARENT = "#010101"   # этот цвет окно оверлея делает прозрачным
+SIZE = 200                # размер окна оверлея
+SWATCHES = ["#00ff00", "#00fff7", "#ffff00", "#ff3b3b", "#ff2bd6", "#ffffff", "#ff8800"]
+
+# Прицелы про-игроков CS2 (текущие, по данным totalcsgo.com).
+# Значения в единицах CS2 при cl_crosshair_screen_height = ref_h, пересчитываются под твой экран.
+PROS = [
+    {"name": "donk", "sub": "CS2 · Spirit", "type": "cross", "ref_h": 960, "length": 2, "gap": 1, "thickness": 2, "color": "#00fff7"},
+    {"name": "ZywOo", "sub": "CS2 · Vitality", "type": "cross", "ref_h": 768, "length": 2, "gap": 2, "thickness": 2, "color": "#00ffdf"},
+    {"name": "sh1ro", "sub": "CS2 · Spirit", "type": "cross", "ref_h": 960, "length": 2, "gap": 2, "thickness": 2, "color": "#00ff00"},
+]
+def preset(name, sub, kind, size, gap, thickness, color, outline=0, dot=False):
+    return {"name": name, "sub": sub, "type": kind, "size": size, "gap": gap, "thickness": thickness,
+            "outline": outline, "dot": dot, "color": color, "builtin": True}
+
+
+# Универсальные прицелы (размеры в пикселях).
+PRESETS = [
+    preset("Кружок", "Кольцо", "circle", 6, 0, 1, "#00fff7"),
+    preset("Кружок с точкой", "Кольцо + точка", "circle_dot", 8, 0, 1, "#00ff00"),
+    preset("Кольцо", "Среднее кольцо", "circle", 14, 0, 2, "#ffffff"),
+    preset("Толстое кольцо", "Хорошо видно", "circle", 12, 0, 3, "#ff2bd6"),
+    preset("Снайперский круг", "Большой круг + точка", "circle_dot", 22, 0, 1, "#ffff00"),
+    preset("Точка", "Одна точка", "dot", 2, 0, 1, "#ff3b3b"),
+    preset("Мини-точка", "Минимальный", "dot", 1, 0, 1, "#00ff00"),
+    preset("Классический крест", "Крест", "cross", 10, 4, 2, "#00ff00"),
+    preset("Тонкий крест", "С обводкой", "cross", 8, 2, 1, "#ffffff", outline=1),
+    preset("Крест с точкой", "Крест + точка", "cross", 6, 3, 1, "#00fff7", dot=True),
+    preset("T-образный", "Без верхней линии", "tcross", 8, 3, 2, "#ffff00"),
+    preset("X-прицел", "Диагонали", "x", 6, 2, 1, "#ff8800"),
+]
+DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "donk"}   # 0x02 = ПКМ
+
+
+def clamp(v, lo, hi):
+    return max(lo, min(hi, v))
+
+
+def pro_to_item(p, screen_h):
+    k = screen_h / p["ref_h"]
+    return {"name": p["name"], "sub": p["sub"], "type": p["type"],
+            "size": clamp(round(p["length"] * k), 1, 40),
+            "gap": clamp(round(p["gap"] * k), 0, 30),
+            "thickness": clamp(round(p["thickness"] * k), 1, 10),
+            "outline": 0, "dot": False, "color": p["color"], "pro": True, "builtin": True}
+
+
+# ---------- файлы ----------
+def load_settings():
+    try:
+        with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data.get("selected"), str):
+            data["selected"] = "donk"
+        return {**DEFAULT_SETTINGS, **data}
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return dict(DEFAULT_SETTINGS)
+
+
+def save_settings(s):
+    with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
+        json.dump(s, f, ensure_ascii=False, indent=2)
+
+
+def load_user_items():
+    """Только свои прицелы. Старый формат (список) отбрасывается."""
+    try:
+        with open(DB_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and data.get("version") == 2:
+            return [i for i in data.get("items", []) if isinstance(i, dict)]
+    except (OSError, json.JSONDecodeError):
+        pass
+    save_user_items([])
+    return []
+
+
+def save_user_items(items):
+    with open(DB_FILE, "w", encoding="utf-8") as f:
+        json.dump({"version": 2, "items": items}, f, ensure_ascii=False, indent=2)
+
+
+# ---------- цвета и анимации ----------
+def hex2rgb(c):
+    c = c.lstrip("#")
+    return int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16)
+
+
+def lerp(a, b, t):
+    ra, rb = hex2rgb(a), hex2rgb(b)
+    return "#%02x%02x%02x" % tuple(int(ra[i] + (rb[i] - ra[i]) * t) for i in range(3))
+
+
+def ease_out(t):
+    return 1 - (1 - t) ** 3
+
+
+def ease_back(t):
+    c1 = 1.70158
+    c3 = c1 + 1
+    return 1 + c3 * (t - 1) ** 3 + c1 * (t - 1) ** 2
+
+
+def tween(w, key, a, b, ms, cb, easing=ease_out):
+    """Плавное изменение значения от a к b за ms миллисекунд."""
+    try:
+        jobs = w.__dict__.setdefault("_tw", {})
+        if key in jobs:
+            w.after_cancel(jobs[key])
+    except tk.TclError:
+        return
+    t0 = time.perf_counter()
+
+    def step():
+        t = min(1.0, (time.perf_counter() - t0) * 1000 / ms)
+        try:
+            cb(a + (b - a) * easing(t))
+            if t < 1:
+                jobs[key] = w.after(16, step)
+            else:
+                jobs.pop(key, None)
+        except tk.TclError:
+            pass   # виджет уже уничтожен
+
+    step()
+
+
+def round_rect(cv, x1, y1, x2, y2, r, **kw):
+    r = min(r, (x2 - x1) / 2, (y2 - y1) / 2)
+    pts = [x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
+           x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1]
+    return cv.create_polygon(pts, smooth=True, **kw)
+
+
+def rounded_gradient(cv, x0, y0, w, h, r, c1, c2, tag, horizontal=True):
+    n = w if horizontal else h
+    for i in range(n):
+        col = lerp(c1, c2, i / max(1, n - 1))
+        d = min(i, n - 1 - i)
+        inset = r - math.sqrt(max(0, r * r - (r - d - 0.5) ** 2)) if d < r else 0
+        if horizontal:
+            cv.create_line(x0 + i, y0 + inset, x0 + i, y0 + h - inset, fill=col, tags=tag)
+        else:
+            cv.create_line(x0 + inset, y0 + i, x0 + w - inset, y0 + i, fill=col, tags=tag)
+
+
+# ---------- клавиши (Windows) ----------
+MOUSE_NAMES = {1: "ЛКМ", 2: "ПКМ", 4: "СКМ", 5: "Мышь 4", 6: "Мышь 5"}
+SPECIAL_NAMES = {0x09: "Tab", 0x10: "Shift", 0x11: "Ctrl", 0x12: "Alt", 0x14: "Caps Lock",
+                 0x20: "Space", 0x0D: "Enter", 0x08: "Backspace"}
+
+
+def key_down(vk):
+    return bool(IS_WIN and (user32.GetAsyncKeyState(vk) & 0x8000))
+
+
+def vk_name(vk):
+    if vk in MOUSE_NAMES:
+        return MOUSE_NAMES[vk]
+    if vk in SPECIAL_NAMES:
+        return SPECIAL_NAMES[vk]
+    if 0x70 <= vk <= 0x87:
+        return f"F{vk - 0x6F}"
+    if 0x30 <= vk <= 0x39 or 0x41 <= vk <= 0x5A:
+        return chr(vk)
+    if IS_WIN:
+        scan = user32.MapVirtualKeyW(vk, 0)
+        buf = ctypes.create_unicode_buffer(64)
+        if user32.GetKeyNameTextW(scan << 16, buf, 64):
+            return buf.value
+    return f"Key {vk}"
+
+
+def make_click_through(win):
+    if not IS_WIN:
+        return
+    win.update_idletasks()
+    hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
+    style = user32.GetWindowLongW(hwnd, -20)
+    user32.SetWindowLongW(hwnd, -20, style | 0x80000 | 0x20 | 0x80)
+
+
+def dark_title_bar(win):
+    if not IS_WIN:
+        return
+    try:
+        win.update_idletasks()
+        hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
+        val = ctypes.c_int(1)
+        for attr in (20, 19):
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(val), 4)
+    except Exception:
+        pass
+
+
+# ---------- геометрия прицела: чёткие пиксели ----------
+def disc_rects(R):
+    """Заполненный круг радиуса R, симметричный относительно центра (без «битых» пикселей)."""
+    rects, lim = [], (R + 0.2) ** 2
+    for y in range(-R, R):
+        run = None
+        for x in range(-R, R):
+            ok = (x + 0.5) ** 2 + (y + 0.5) ** 2 <= lim
+            if ok and run is None:
+                run = x
+            elif not ok and run is not None:
+                rects.append((run, y, x, y + 1))
+                run = None
+        if run is not None:
+            rects.append((run, y, R, y + 1))
+    return rects
+
+
+def ring_rects(R, t):
+    inner = max(0, R - t)
+    if inner <= 0:
+        return disc_rects(R)
+    rects, outer2, inner2 = [], (R + 0.25) ** 2, inner ** 2
+    for y in range(-R, R):
+        run = None
+        for x in range(-R, R):
+            d2 = (x + 0.5) ** 2 + (y + 0.5) ** 2
+            ok = inner2 < d2 <= outer2
+            if ok and run is None:
+                run = x
+            elif not ok and run is not None:
+                rects.append((run, y, x, y + 1))
+                run = None
+        if run is not None:
+            rects.append((run, y, R, y + 1))
+    return rects
+
+
+def crosshair_rects(ch):
+    """-> (прямоугольники обводки, прямоугольники заливки, максимальный вылет от центра).
+    Координаты целые, (0, 0) - граница между пикселями в центре экрана."""
+    s, g, t = ch["size"], ch["gap"], max(1, ch["thickness"])
+    o = ch.get("outline", 0)
+    kind = ch["type"]
+    lo = -(t // 2)
+    hi = lo + t
+    fills = []
+    if kind in ("cross", "tcross"):
+        fills = [(g, lo, g + s, hi), (-g - s, lo, -g, hi), (lo, g, hi, g + s)]
+        if kind == "cross":
+            fills.append((lo, -g - s, hi, -g))
+        if ch.get("dot"):
+            fills.append((lo, lo, hi, hi))
+    elif kind == "x":
+        for i in range(g, g + s):
+            fills += [(i, i, i + t, i + t), (-i - t, i, -i, i + t),
+                      (i, -i - t, i + t, -i), (-i - t, -i - t, -i, -i)]
+    elif kind in ("circle", "circle_dot"):
+        fills = ring_rects(max(1, s), t)
+        if kind == "circle_dot":
+            fills += disc_rects(1 if s < 5 else 2)
+    elif kind == "dot":
+        fills = disc_rects(max(1, s))
+    outline = []
+    if o > 0 and kind in ("cross", "tcross", "x"):
+        outline = [(a - o, b - o, c + o, d + o) for a, b, c, d in fills]
+    ext = max([1] + [abs(v) for r in fills + outline for v in r])
+    return outline, fills, ext
+
+
+def draw_rects(cv, rects, ox, oy, sc, fill, tag):
+    for x1, y1, x2, y2 in rects:
+        cv.create_rectangle(ox + x1 * sc, oy + y1 * sc, ox + x2 * sc, oy + y2 * sc,
+                            fill=fill, outline="", width=0, tags=tag)
+
+
+def draw_crosshair(cv, ch, ox, oy, sc, tag):
+    outline, fills, _ = crosshair_rects(ch)
+    draw_rects(cv, outline, ox, oy, sc, "#000000", tag)
+    draw_rects(cv, fills, ox, oy, sc, ch["color"], tag)
+
+
+# ---------- виджеты ----------
+class Button(tk.Canvas):
+    def __init__(self, parent, text, command, w, h, kind="ghost", bg=CARD, r=11):
+        super().__init__(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        self.w, self.h, self.r, self.kind, self.text, self.command = w, h, r, kind, text, command
+        self.hover = 0.0
+        self.draw()
+        self.bind("<Enter>", lambda e: tween(self, "hv", self.hover, 1.0, 150, self._set_hover))
+        self.bind("<Leave>", lambda e: tween(self, "hv", self.hover, 0.0, 200, self._set_hover))
+        self.bind("<Button-1>", lambda e: self.command())
+
+    def _set_hover(self, v):
+        self.hover = v
+        self.draw()
+
+    def set_text(self, text):
+        self.text = text
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        if self.kind == "primary":
+            c1 = lerp(ACC1, "#a493ff", self.hover * 0.55)
+            c2 = lerp(ACC2, "#8ad7fb", self.hover * 0.55)
+            rounded_gradient(self, 0, 0, self.w, self.h, self.r, c1, c2, "bg")
+            fg = "#ffffff"
+        else:
+            fill = lerp(CARD_HI, "#2c3254", self.hover)
+            border = lerp(BORDER, ACC1, self.hover * 0.9)
+            round_rect(self, 1, 1, self.w - 1, self.h - 1, self.r, fill=fill, outline=border)
+            fg = TEXT
+        self.create_text(self.w / 2, self.h / 2, text=self.text, fill=fg, font=F(13, True))
+
+
+class Toggle(tk.Canvas):
+    def __init__(self, parent, value, command, bg=CARD):
+        super().__init__(parent, width=46, height=26, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        self.value, self.command = value, command
+        self.pos = 1.0 if value else 0.0
+        self.bind("<Button-1>", self._click)
+        self.draw()
+
+    def _click(self, _e):
+        self.value = not self.value
+        tween(self, "p", self.pos, 1.0 if self.value else 0.0, 190, self._set)
+        self.command(self.value)
+
+    def _set(self, v):
+        self.pos = v
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        col = lerp(TRACK, ACC1, self.pos)
+        self.create_oval(0, 0, 26, 26, fill=col, outline="")
+        self.create_oval(20, 0, 46, 26, fill=col, outline="")
+        self.create_rectangle(13, 0, 33, 26, fill=col, outline="")
+        x = 3 + self.pos * 20
+        self.create_oval(x, 4, x + 18, 22, fill=lerp(col, "#000000", 0.35), outline="")
+        self.create_oval(x, 3, x + 18, 21, fill="#ffffff", outline="")
+
+
+class Slider(tk.Canvas):
+    PAD = 12
+
+    def __init__(self, parent, lo, hi, value, command, width, bg=CARD):
+        super().__init__(parent, width=width, height=28, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        self.lo, self.hi, self.w, self.command, self.value = lo, hi, width, command, value
+        self.knob, self.hov, self.drag = 8.0, False, False
+        self.bind("<Enter>", lambda e: self._knob(True, None))
+        self.bind("<Leave>", lambda e: self._knob(False, None))
+        self.bind("<Button-1>", self._press)
+        self.bind("<B1-Motion>", self._move)
+        self.bind("<ButtonRelease-1>", self._release)
+        self.draw()
+
+    def _target(self):
+        return 11.0 if self.drag else (9.5 if self.hov else 8.0)
+
+    def _knob(self, hov, drag):
+        if hov is not None:
+            self.hov = hov
+        if drag is not None:
+            self.drag = drag
+        tween(self, "k", self.knob, self._target(), 140, self._set_knob)
+
+    def _set_knob(self, v):
+        self.knob = v
+        self.draw()
+
+    def _move(self, e):
+        x = clamp(e.x, self.PAD, self.w - self.PAD)
+        v = round(self.lo + (x - self.PAD) / (self.w - 2 * self.PAD) * (self.hi - self.lo))
+        if v != self.value:
+            self.value = v
+            self.draw()
+            self.command(v)
+
+    def _press(self, e):
+        self._knob(None, True)
+        self._move(e)
+
+    def _release(self, _e):
+        self._knob(None, False)
+
+    def set(self, v):
+        self.value = v
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        p, cy = self.PAD, 14
+        x = p + (self.value - self.lo) / (self.hi - self.lo) * (self.w - 2 * p)
+        self.create_line(p, cy, self.w - p, cy, fill=TRACK, width=6, capstyle="round")
+        if x > p:
+            step = 4
+            px = p
+            while px < x:
+                nx = min(x, px + step)
+                self.create_line(px, cy, nx + 0.5, cy, fill=lerp(ACC1, ACC2, (px - p) / max(1, self.w - 2 * p)), width=6)
+                px = nx
+            self.create_oval(p - 3, cy - 3, p + 3, cy + 3, fill=ACC1, outline="")
+        k = self.knob
+        self.create_oval(x - k, cy - k + 2, x + k, cy + k + 2, fill="#0b0d18", outline="")
+        self.create_oval(x - k, cy - k, x + k, cy + k, fill="#ffffff", outline=lerp(ACC1, ACC2, x / self.w), width=2)
+
+
+class Swatch(tk.Canvas):
+    def __init__(self, parent, color, command, bg=CARD):
+        super().__init__(parent, width=30, height=30, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        self.color, self.command = color, command
+        self.hov, self.sel = 0.0, 0.0
+        self.bind("<Enter>", lambda e: tween(self, "h", self.hov, 1.0, 120, self._h))
+        self.bind("<Leave>", lambda e: tween(self, "h", self.hov, 0.0, 160, self._h))
+        self.bind("<Button-1>", lambda e: self.command(self.color))
+        self.draw()
+
+    def _h(self, v):
+        self.hov = v
+        self.draw()
+
+    def _s(self, v):
+        self.sel = v
+        self.draw()
+
+    def set_selected(self, flag):
+        tween(self, "s", self.sel, 1.0 if flag else 0.0, 180, self._s)
+
+    def draw(self):
+        self.delete("all")
+        r = 9 + 1.5 * self.hov
+        self.create_oval(15 - r, 15 - r, 15 + r, 15 + r, fill=self.color, outline="")
+        if self.sel > 0.01:
+            rr = 11 + 3.5 * self.sel
+            self.create_oval(15 - rr, 15 - rr, 15 + rr, 15 + rr, outline=lerp(CARD, TEXT, self.sel), width=2)
+
+
+class SearchBox(tk.Canvas):
+    def __init__(self, parent, var, w, h, bg=CARD):
+        super().__init__(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0)
+        self.w, self.h, self.var = w, h, var
+        self.focus = 0.0
+        self.entry = tk.Entry(self, textvariable=var, bg=CARD_HI, fg=TEXT, insertbackground=TEXT,
+                              relief="flat", bd=0, font=F(13), highlightthickness=0)
+        self.create_window(38, h / 2, window=self.entry, anchor="w", width=w - 52)
+        self.entry.bind("<FocusIn>", lambda e: tween(self, "f", self.focus, 1.0, 160, self._f))
+        self.entry.bind("<FocusOut>", lambda e: tween(self, "f", self.focus, 0.0, 200, self._f))
+        var.trace_add("write", lambda *a: self.draw())
+        self.draw()
+
+    def _f(self, v):
+        self.focus = v
+        self.draw()
+
+    def draw(self):
+        self.delete("bg")
+        round_rect(self, 1, 1, self.w - 1, self.h - 1, 12, fill=CARD_HI,
+                   outline=lerp(BORDER, ACC1, self.focus), tags="bg")
+        c = lerp(MUTED, TEXT, self.focus)
+        self.create_oval(14, self.h / 2 - 7, 26, self.h / 2 + 5, outline=c, width=2, tags="bg")
+        self.create_line(25, self.h / 2 + 4, 30, self.h / 2 + 9, fill=c, width=2, tags="bg")
+        if not self.var.get():
+            self.create_text(40, self.h / 2, text="Поиск игрока", anchor="w", fill=MUTED, font=F(13), tags="bg")
+        self.tag_lower("bg")
+
+
+class Row(tk.Canvas):
+    def __init__(self, parent, ch, w, h, on_click):
+        super().__init__(parent, width=w, height=h, bg=CARD, highlightthickness=0, bd=0, cursor="hand2")
+        self.ch, self.w, self.h = ch, w, h
+        self.hov, self.sel = 0.0, 0.0
+        self.bind("<Enter>", lambda e: tween(self, "h", self.hov, 1.0, 130, self._h))
+        self.bind("<Leave>", lambda e: tween(self, "h", self.hov, 0.0, 200, self._h))
+        self.bind("<Button-1>", lambda e: on_click())
+        self.draw()
+
+    def _h(self, v):
+        self.hov = v
+        self.draw()
+
+    def _s(self, v):
+        self.sel = v
+        self.draw()
+
+    def set_selected(self, flag, animate=True):
+        target = 1.0 if flag else 0.0
+        if animate:
+            tween(self, "s", self.sel, target, 220, self._s)
+        else:
+            self.sel = target
+            self.draw()
+
+    def draw(self):
+        self.delete("all")
+        fill = lerp(CARD, CARD_HI, max(self.hov * 0.6, self.sel))
+        border = lerp(lerp(CARD, BORDER, self.hov), ACC1, self.sel)
+        round_rect(self, 1, 1, self.w - 1, self.h - 1, 13, fill=fill, outline=border)
+        round_rect(self, 8, 8, 50, self.h - 8, 9, fill=PREV1, outline="")
+        _o, _f, ext = crosshair_rects(self.ch)
+        sc = min(3.0, 15.0 / ext)
+        draw_crosshair(self, self.ch, 29, self.h / 2, sc, "th")
+        self.create_text(62, self.h / 2 - 9, anchor="w", text=self.ch["name"], fill=TEXT, font=F(14, True))
+        self.create_text(62, self.h / 2 + 11, anchor="w", text=self.ch.get("sub") or "Мой прицел",
+                         fill=MUTED, font=F(11))
+        if self.ch.get("pro"):
+            rounded_gradient(self, self.w - 50, self.h / 2 - 9, 38, 18, 9, ACC1, ACC2, "badge")
+            self.create_text(self.w - 31, self.h / 2, text="PRO", fill="#ffffff", font=F(10, True))
+
+
+class ScrollList(tk.Frame):
+    def __init__(self, parent, width, height, bg=CARD):
+        super().__init__(parent, bg=bg, width=width, height=height)
+        self.pack_propagate(False)
+        self.view_h = height
+        self.canvas = tk.Canvas(self, bg=bg, highlightthickness=0, bd=0, yscrollincrement=16)
+        self.canvas.pack(fill="both", expand=True)
+        self.inner = tk.Frame(self.canvas, bg=bg)
+        self.canvas.create_window((0, 0), window=self.inner, anchor="nw", width=width)
+        self.inner.bind("<Configure>", lambda e: self.canvas.configure(
+            scrollregion=(0, 0, width, max(height, self.inner.winfo_reqheight()))))
+        self.canvas.bind_all("<MouseWheel>", self._wheel, add="+")
+
+    def _wheel(self, e):
+        x0, y0 = self.winfo_rootx(), self.winfo_rooty()
+        inside = x0 <= e.x_root <= x0 + self.winfo_width() and y0 <= e.y_root <= y0 + self.winfo_height()
+        if inside and self.inner.winfo_reqheight() > self.view_h:
+            self.canvas.yview_scroll(int(-e.delta / 120) * 3, "units")
+
+
+# ---------- оверлей ----------
+class Overlay:
+    def __init__(self, root):
+        self.win = tk.Toplevel(root)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        self.win.configure(bg=TRANSPARENT)
+        if IS_WIN:
+            self.win.attributes("-transparentcolor", TRANSPARENT)
+        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+        self.win.geometry(f"{SIZE}x{SIZE}+{(sw - SIZE) // 2}+{(sh - SIZE) // 2}")
+        self.canvas = tk.Canvas(self.win, width=SIZE, height=SIZE, bg=TRANSPARENT, highlightthickness=0, bd=0)
+        self.canvas.pack()
+        make_click_through(self.win)
+
+    def draw(self, ch):
+        self.canvas.delete("all")
+        draw_crosshair(self.canvas, ch, SIZE // 2, SIZE // 2, 1, "x")
+
+    def set_visible(self, visible):
+        (self.win.deiconify if visible else self.win.withdraw)()
+
+
+# ---------- приложение ----------
+PV_X, PV_Y, PV_W, PV_H = 352, 84, 504, 160    # предпросмотр
+ST_Y, ST_H = 260, 252                         # настройка
+HK_Y, HK_H = 528, 84                          # кнопка скрытия
+AC_Y = 628                                    # кнопки действий
+
+
+class App:
+    def __init__(self, root):
+        self.root = root
+        root.title("ReaperSight")
+        root.geometry(f"{W}x{H}")
+        root.resizable(False, False)
+        root.configure(bg=BG_BOT)
+        try:
+            self.icon = tk.PhotoImage(data=ICON_64)
+            root.iconphoto(True, self.icon)
+        except tk.TclError:
+            pass
+        try:
+            root.attributes("-alpha", 0.0)
+        except tk.TclError:
+            pass
+
+        self.screen_h = root.winfo_screenheight()
+        self.settings = load_settings()
+        self.user = load_user_items()
+        self.items = []
+        self.rebuild_items()
+        names = [i["name"] for i in self.items]
+        self.selected = names.index(self.settings["selected"]) if self.settings["selected"] in names else 0
+        self.current = dict(self.items[self.selected])
+
+        self.master_on = True
+        self.overlay_visible = True
+        self.binding = False
+        self.bind_since = 0.0
+        self._toast_job = None
+        self.toast_a = 0.0
+        self.query = tk.StringVar()
+        self.row_widgets = {}
+
+        self.overlay = Overlay(root)
+        self.build_ui()
+        self.select(self.selected, animate=False)
+        self.query.trace_add("write", lambda *a: self.build_rows())
+        self.poll()
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        dark_title_bar(root)
+        tween(root, "fade", 0.0, 1.0, 380, lambda v: root.attributes("-alpha", v))
+
+    # ----- данные -----
+    def rebuild_items(self):
+        self.items = [pro_to_item(p, self.screen_h) for p in PROS] + [dict(p) for p in PRESETS] + self.user
+
+    # ----- интерфейс -----
+    def bg_at(self, y):
+        return lerp(BG_TOP, BG_BOT, y / H)
+
+    def card(self, x1, y1, x2, y2, r=18):
+        cv = self.cv
+        base = self.bg_at((y1 + y2) / 2)
+        for i in range(10, 0, -1):
+            sp = i * 1.3
+            round_rect(cv, x1 - sp, y1 - sp + 5, x2 + sp, y2 + sp + 5, r + sp,
+                       fill=lerp(base, "#000000", 0.035 * (11 - i)), outline="")
+        round_rect(cv, x1, y1, x2, y2, r, fill=CARD, outline=BORDER)
+
+    def label(self, x, y, text, **kw):
+        kw.setdefault("fill", MUTED)
+        kw.setdefault("font", F(11, True))
+        kw.setdefault("anchor", "w")
+        return self.cv.create_text(x, y, text=text, **kw)
+
+    def put(self, widget, x, y, anchor="nw"):
+        return self.cv.create_window(x, y, window=widget, anchor=anchor)
+
+    def build_ui(self):
+        cv = self.cv = tk.Canvas(self.root, width=W, height=H, highlightthickness=0, bd=0, bg=BG_BOT)
+        cv.pack()
+        for y in range(H):
+            cv.create_line(0, y, W, y, fill=self.bg_at(y))
+
+        # шапка
+        try:
+            self.logo = tk.PhotoImage(data=ICON_48)
+            cv.create_image(24, 14, anchor="nw", image=self.logo)
+        except tk.TclError:
+            rounded_gradient(cv, 24, 16, 44, 44, 13, ACC1, ACC2, "logo", horizontal=False)
+        cv.create_text(84, 28, anchor="w", text="ReaperSight", fill=TEXT, font=F(24, True))
+        cv.create_text(84, 52, anchor="w", text="Прицел для любых шутеров", fill=MUTED, font=F(12))
+        cv.create_text(W - 24 - 46 - 12, 38, anchor="e", text="Показывать прицел", fill=MUTED, font=F(12))
+        self.put(Toggle(cv, True, self.on_master, bg=BG_TOP), W - 24 - 46, 25)
+
+        # левая карточка: список
+        self.card(24, 84, 332, H - 24)
+        self.label(44, 108, "ПРИЦЕЛЫ")
+        self.put(SearchBox(cv, self.query, 276, 38), 40, 124)
+        self.list = ScrollList(cv, 276, H - 24 - 16 - 176)
+        self.put(self.list, 40, 176)
+        self.build_rows()
+
+        # предпросмотр
+        self.card(PV_X, PV_Y, PV_X + PV_W, PV_Y + PV_H)
+        rounded_gradient(cv, PV_X + 1, PV_Y + 1, PV_W - 2, PV_H - 2, 17, PREV1, PREV2, "pvbg", horizontal=False)
+        gcol = lerp(PREV2, "#ffffff", 0.05)
+        cx, cy = PV_X + PV_W / 2, PV_Y + PV_H / 2 + 8
+        cv.create_line(PV_X + 30, cy, PV_X + PV_W - 30, cy, fill=gcol)
+        cv.create_line(cx, PV_Y + 40, cx, PV_Y + PV_H - 14, fill=gcol)
+        self.pv_name = cv.create_text(PV_X + 22, PV_Y + 24, anchor="w", text="", fill=TEXT, font=F(16, True))
+        self.pv_zoom = cv.create_text(PV_X + PV_W - 22, PV_Y + 24, anchor="e", text="", fill=MUTED, font=F(12))
+
+        # настройка
+        self.card(PV_X, ST_Y, PV_X + PV_W, ST_Y + ST_H)
+        self.label(PV_X + 20, ST_Y + 22, "НАСТРОЙКА")
+        self.sliders, self.value_labels = {}, {}
+        for i, (key, text, lo, hi) in enumerate((("size", "Длина", 1, 40), ("gap", "Зазор", 0, 30),
+                                                 ("thickness", "Толщина", 1, 10))):
+            y = ST_Y + 44 + i * 46
+            self.label(PV_X + 20, y + 8, text, fill=TEXT, font=F(13))
+            self.value_labels[key] = self.label(PV_X + PV_W - 20, y + 8, "", anchor="e", fill=MUTED, font=F(13))
+            sl = Slider(cv, lo, hi, self.current[key], lambda v, k=key: self.on_tweak(k, v), PV_W - 40)
+            self.put(sl, PV_X + 20, y + 16)
+            self.sliders[key] = sl
+
+        self.label(PV_X + 20, ST_Y + 192, "Цвет", fill=TEXT, font=F(13))
+        self.swatches = []
+        for i, col in enumerate(SWATCHES):
+            sw = Swatch(cv, col, self.set_color)
+            self.put(sw, PV_X + 80 + i * 34, ST_Y + 177)
+            self.swatches.append(sw)
+        plus = tk.Canvas(cv, width=30, height=30, bg=CARD, highlightthickness=0, bd=0, cursor="hand2")
+        plus.create_oval(5, 5, 25, 25, outline=MUTED, width=2)
+        plus.create_text(15, 14, text="+", fill=MUTED, font=F(16, True))
+        plus.bind("<Button-1>", lambda e: self.pick_custom_color())
+        self.put(plus, PV_X + 80 + len(SWATCHES) * 34, ST_Y + 177)
+
+        self.label(PV_X + 20, ST_Y + 226, "Точка", fill=TEXT, font=F(13))
+        self.dot_toggle = Toggle(cv, bool(self.current.get("dot")), self.on_dot)
+        self.put(self.dot_toggle, PV_X + 80, ST_Y + 213)
+        self.label(PV_X + 200, ST_Y + 226, "Обводка", fill=TEXT, font=F(13))
+        self.outline_toggle = Toggle(cv, bool(self.current.get("outline")), self.on_outline)
+        self.put(self.outline_toggle, PV_X + 280, ST_Y + 213)
+
+        # скрытие по кнопке
+        self.card(PV_X, HK_Y, PV_X + PV_W, HK_Y + HK_H)
+        self.label(PV_X + 20, HK_Y + 20, "СКРЫТИЕ ПО КНОПКЕ")
+        self.label(PV_X + 20, HK_Y + 56, "Скрывать при удержании", fill=TEXT, font=F(13))
+        self.put(Toggle(cv, self.settings["hold_enabled"], self.on_hold_toggle), PV_X + 214, HK_Y + 43)
+        self.label(PV_X + 290, HK_Y + 56, "Кнопка", fill=TEXT, font=F(13))
+        self.key_btn = Button(cv, vk_name(self.settings["hotkey"]), self.start_binding, 120, 34, "ghost")
+        self.put(self.key_btn, PV_X + PV_W - 20 - 120, HK_Y + 39)
+
+        # действия
+        bw = (PV_W - 20) // 3
+        self.put(Button(cv, "Обновить", self.update_selected, bw, 44, "ghost", bg=self.bg_at(AC_Y + 22)), PV_X, AC_Y)
+        self.put(Button(cv, "Как новый", self.save_new, bw, 44, "primary", bg=self.bg_at(AC_Y + 22)),
+                 PV_X + bw + 10, AC_Y)
+        self.put(Button(cv, "Удалить", self.delete_selected, bw, 44, "ghost", bg=self.bg_at(AC_Y + 22)),
+                 PV_X + 2 * (bw + 10), AC_Y)
+
+        self.toast_bg = self.bg_at(H - 16)
+        self.toast_id = cv.create_text(PV_X + PV_W / 2, H - 16, text="", fill=self.toast_bg, font=F(13))
+
+    def build_rows(self):
+        for w in self.list.inner.winfo_children():
+            w.destroy()
+        self.row_widgets = {}
+        q = self.query.get().strip().lower()
+        for i, ch in enumerate(self.items):
+            if q and q not in ch["name"].lower():
+                continue
+            row = Row(self.list.inner, ch, 272, 58, lambda idx=i: self.select(idx))
+            row.pack(pady=3)
+            row.set_selected(i == self.selected, animate=False)
+            self.row_widgets[i] = row
+
+    def draw_preview(self, mult=1.0):
+        cv = self.cv
+        cv.delete("pvch")
+        _o, _f, ext = crosshair_rects(self.current)
+        base = clamp(int(62 / ext), 2, 12)
+        draw_crosshair(cv, self.current, PV_X + PV_W / 2, PV_Y + PV_H / 2 + 8, base * mult, "pvch")
+        cv.itemconfigure(self.pv_name, text=self.current["name"])
+        cv.itemconfigure(self.pv_zoom, text=f"увеличение ×{base}")
+
+    # ----- логика -----
+    def select(self, i, animate=True):
+        self.selected = i
+        self.current = dict(self.items[i])
+        self.current.setdefault("outline", 0)
+        self.current.setdefault("dot", False)
+        for key, sl in self.sliders.items():
+            sl.set(self.current[key])
+            self.cv.itemconfigure(self.value_labels[key], text=str(self.current[key]))
+        for idx, row in self.row_widgets.items():
+            row.set_selected(idx == i, animate=animate)
+        for sw in self.swatches:
+            sw.set_selected(sw.color.lower() == self.current["color"].lower())
+        self.dot_toggle.value = bool(self.current["dot"])
+        self.dot_toggle.pos = 1.0 if self.dot_toggle.value else 0.0
+        self.dot_toggle.draw()
+        self.outline_toggle.value = bool(self.current["outline"])
+        self.outline_toggle.pos = 1.0 if self.outline_toggle.value else 0.0
+        self.outline_toggle.draw()
+        self.overlay.draw(self.current)
+        if animate:
+            tween(self.cv, "pop", 0.78, 1.0, 320, lambda m: self.draw_preview(m), ease_back)
+        else:
+            self.draw_preview()
+        self.settings["selected"] = self.current["name"]
+        save_settings(self.settings)
+
+    def refresh(self):
+        self.overlay.draw(self.current)
+        self.draw_preview()
+
+    def on_tweak(self, key, value):
+        self.current[key] = value
+        self.cv.itemconfigure(self.value_labels[key], text=str(value))
+        self.refresh()
+
+    def on_dot(self, value):
+        self.current["dot"] = value
+        self.refresh()
+
+    def on_outline(self, value):
+        self.current["outline"] = 1 if value else 0
+        self.refresh()
+
+    def set_color(self, color):
+        if color.lower() == TRANSPARENT:
+            color = "#020202"
+        self.current["color"] = color
+        for sw in self.swatches:
+            sw.set_selected(sw.color.lower() == color.lower())
+        self.refresh()
+
+    def pick_custom_color(self):
+        _rgb, hex_color = colorchooser.askcolor(color=self.current["color"], parent=self.root)
+        if hex_color:
+            self.set_color(hex_color)
+
+    def on_master(self, value):
+        self.master_on = value
+
+    def on_hold_toggle(self, value):
+        self.settings["hold_enabled"] = value
+        save_settings(self.settings)
+
+    # ----- кнопка скрытия -----
+    def start_binding(self):
+        if self.binding:
+            return
+        if not IS_WIN:
+            self.toast("Скрытие по кнопке работает только в Windows")
+            return
+        self.binding = True
+        self.bind_since = time.time()
+        self.key_btn.set_text("Нажми кнопку…")
+
+    def poll_binding(self):
+        if time.time() - self.bind_since < 0.25:
+            return
+        for vk in range(2, 255):
+            if vk == 0x03 or not key_down(vk):
+                continue
+            self.binding = False
+            if vk == 0x1B:   # Esc = отмена
+                self.key_btn.set_text(vk_name(self.settings["hotkey"]))
+            else:
+                self.settings["hotkey"] = vk
+                self.key_btn.set_text(vk_name(vk))
+                save_settings(self.settings)
+                self.toast(f"Назначена кнопка: {vk_name(vk)}")
+            return
+
+    def poll(self):
+        if self.binding:
+            self.poll_binding()
+        else:
+            pressed = self.settings["hold_enabled"] and key_down(self.settings["hotkey"])
+            want = self.master_on and not pressed
+            if want != self.overlay_visible:
+                self.overlay.set_visible(want)
+                self.overlay_visible = want
+        self.root.after(15, self.poll)
+
+    # ----- база -----
+    def ask_name(self):
+        dlg = tk.Toplevel(self.root)
+        dlg.title("Новый прицел")
+        dlg.configure(bg=BG_BOT)
+        dlg.geometry(f"360x190+{self.root.winfo_x() + 260}+{self.root.winfo_y() + 220}")
+        dlg.resizable(False, False)
+        dlg.transient(self.root)
+        dlg.grab_set()
+        dark_title_bar(dlg)
+        result = {"v": None}
+        tk.Label(dlg, text="Название прицела", bg=BG_BOT, fg=TEXT, font=F(15, True)).pack(
+            anchor="w", padx=24, pady=(24, 10))
+        entry = tk.Entry(dlg, bg=CARD_HI, fg=TEXT, insertbackground=TEXT, relief="flat", font=F(14),
+                         highlightthickness=1, highlightbackground=BORDER, highlightcolor=ACC1)
+        entry.pack(fill="x", padx=24, ipady=8)
+        entry.focus_set()
+
+        def ok(_e=None):
+            result["v"] = entry.get().strip() or None
+            dlg.destroy()
+
+        row = tk.Frame(dlg, bg=BG_BOT)
+        row.pack(fill="x", padx=24, pady=20)
+        Button(row, "Отмена", dlg.destroy, 150, 38, "ghost", bg=BG_BOT).pack(side="left")
+        Button(row, "Сохранить", ok, 150, 38, "primary", bg=BG_BOT).pack(side="right")
+        entry.bind("<Return>", ok)
+        entry.bind("<Escape>", lambda e: dlg.destroy())
+        self.root.wait_window(dlg)
+        return result["v"]
+
+    def user_index(self):
+        return self.selected - len(PROS) - len(PRESETS)
+
+    def update_selected(self):
+        if self.current.get("builtin"):
+            self.toast("Встроенный прицел не меняется. Нажми «Как новый»")
+            return
+        ui = self.user_index()
+        name, sub = self.user[ui]["name"], self.user[ui].get("sub", "Мой прицел")
+        self.user[ui] = {**{k: v for k, v in self.current.items() if k not in ("pro", "builtin")}, "name": name, "sub": sub}
+        save_user_items(self.user)
+        self.rebuild_items()
+        self.build_rows()
+        self.toast("Прицел обновлён")
+
+    def save_new(self):
+        name = self.ask_name()
+        if not name:
+            return
+        item = {k: v for k, v in self.current.items() if k not in ("pro", "builtin")}
+        item["name"], item["sub"] = name, "Мой прицел"
+        self.user.append(item)
+        save_user_items(self.user)
+        self.rebuild_items()
+        self.query.set("")
+        self.selected = len(self.items) - 1
+        self.build_rows()
+        self.select(self.selected)
+        self.toast("Добавлено в базу")
+
+    def delete_selected(self):
+        if self.current.get("builtin"):
+            self.toast("Встроенные прицелы удалить нельзя")
+            return
+        del self.user[self.user_index()]
+        save_user_items(self.user)
+        self.rebuild_items()
+        self.selected = max(0, self.selected - 1)
+        self.build_rows()
+        self.select(self.selected)
+        self.toast("Удалено")
+
+    def toast(self, text):
+        self.cv.itemconfigure(self.toast_id, text=text)
+        tween(self.cv, "toast", self.toast_a, 1.0, 220, self._set_toast)
+        if self._toast_job:
+            self.root.after_cancel(self._toast_job)
+        self._toast_job = self.root.after(
+            2800, lambda: tween(self.cv, "toast", self.toast_a, 0.0, 500, self._set_toast))
+
+    def _set_toast(self, a):
+        self.toast_a = a
+        self.cv.itemconfigure(self.toast_id, fill=lerp(self.toast_bg, TEXT, a))
+
+    def on_close(self):
+        save_settings(self.settings)
+        self.root.destroy()
+
+
+if __name__ == "__main__":
+    if IS_WIN:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)   # реальные пиксели, без размытия
+        except Exception:
+            pass
+        try:
+            # свой идентификатор приложения: на панели задач будет иконка ReaperSight, а не Python
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ReaperSight.App")
+        except Exception:
+            pass
+    root = tk.Tk()
+    App(root)
+    root.mainloop()
