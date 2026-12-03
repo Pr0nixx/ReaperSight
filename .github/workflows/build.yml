@@ -3,7 +3,7 @@ name: Build ReaperSight installer
 on:
   workflow_dispatch:        # кнопка "Run workflow" на сайте GitHub
   push:
-    tags: ["v*"]            # или публикация релиза с тегом вида v1.2.0
+    tags: ["*"]             # или публикация релиза с любым тегом, например 1.2.0 или v1.2.0
 
 permissions:
   contents: write
@@ -21,7 +21,7 @@ jobs:
       - name: Set version
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF -like 'refs/tags/v*') { $v = $env:GITHUB_REF_NAME.TrimStart('v') } else { $v = "1.2.0-build$($env:GITHUB_RUN_NUMBER)" }
+          if ($env:GITHUB_REF -like 'refs/tags/*') { $v = $env:GITHUB_REF_NAME.TrimStart('v') } else { $v = "1.2.0-build$($env:GITHUB_RUN_NUMBER)" }
           "APP_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Build ReaperSight.exe
@@ -45,16 +45,8 @@ jobs:
           name: ReaperSight-Setup
           path: installer_output/ReaperSight-Setup.exe
 
-      - name: Upload portable exe
-        uses: actions/upload-artifact@v4
-        with:
-          name: ReaperSight-portable
-          path: dist/ReaperSight.exe
-
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: |
-            installer_output/ReaperSight-Setup.exe
-            dist/ReaperSight.exe
+          files: installer_output/ReaperSight-Setup.exe
