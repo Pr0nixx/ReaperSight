@@ -3,14 +3,24 @@ ReaperSight: прицел-оверлей для любых шутеров. Вс�
 скрытие по зажатой кнопке. Windows, Python 3.8+, сторонние библиотеки не нужны.
 Запуск: двойной щелчок по reapersight.pyw (откроется без консоли)
 """
+import base64
+import io
 import json
 import math
 import os
+import queue
 import sys
 import time
 import ctypes
 import tkinter as tk
 from tkinter import colorchooser
+
+try:   # трей: нужны pystray и Pillow; если их нет, закрытие окна просто закрывает программу
+    import pystray
+    from PIL import Image
+    TRAY_OK = True
+except Exception:
+    TRAY_OK = False
 
 if getattr(sys, "frozen", False):
     # собранная версия (.exe / установщик): данные в %APPDATA%\ReaperSight, туда можно писать всегда
@@ -72,7 +82,7 @@ PRESETS = [
     preset("T-образный", "Без верхней линии", "tcross", 8, 3, 2, "#ffff00"),
     preset("X-прицел", "Диагонали", "x", 6, 2, 1, "#ff8800"),
 ]
-DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "donk"}   # 0x02 = ПКМ
+DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "donk", "tray_hint_shown": False}   # 0x02 = ПКМ
 
 
 def clamp(v, lo, hi):
@@ -624,6 +634,8 @@ class App:
         self.current = dict(self.items[self.selected])
 
         self.master_on = True
+        self.tray_icon = None
+        self.tray_q = queue.Queue()
         self.overlay_visible = True
         self.binding = False
         self.bind_since = 0.0
@@ -682,7 +694,8 @@ class App:
         cv.create_text(84, 28, anchor="w", text="ReaperSight", fill=TEXT, font=F(24, True))
         cv.create_text(84, 52, anchor="w", text="Прицел для любых шутеров", fill=MUTED, font=F(12))
         cv.create_text(W - 24 - 46 - 12, 38, anchor="e", text="Показывать прицел", fill=MUTED, font=F(12))
-        self.put(Toggle(cv, True, self.on_master, bg=BG_TOP), W - 24 - 46, 25)
+        self.master_toggle = Toggle(cv, True, self.on_master, bg=BG_TOP)
+        self.put(self.master_toggle, W - 24 - 46, 25)
 
         # левая карточка: список
         self.card(24, 84, 332, H - 24)
@@ -833,6 +846,12 @@ class App:
         if hex_color:
             self.set_color(hex_color)
 
+    def set_master(self, value):
+        self.master_on = value
+        t = self.master_toggle
+        t.value = value
+        tween(t, "p", t.pos, 1.0 if value else 0.0, 190, t._set)
+
     def on_master(self, value):
         self.master_on = value
 
@@ -868,6 +887,18 @@ class App:
             return
 
     def poll(self):
+        while True:
+            try:
+                cmd = self.tray_q.get_nowait()
+            except queue.Empty:
+                break
+            if cmd == "show":
+                self.show_window()
+            elif cmd == "toggle":
+                self.set_master(not self.master_on)
+            elif cmd == "quit":
+                self.quit_app()
+                return
         if self.binding:
             self.poll_binding()
         else:
@@ -963,7 +994,50 @@ class App:
         self.toast_a = a
         self.cv.itemconfigure(self.toast_id, fill=lerp(self.toast_bg, TEXT, a))
 
+    # ----- трей -----
     def on_close(self):
+        if TRAY_OK:
+            self.hide_to_tray()
+        else:
+            self.quit_app()
+
+    def hide_to_tray(self):
+        if self.tray_icon is None:
+            image = Image.open(io.BytesIO(base64.b64decode(ICON_64)))
+            put = self.tray_q.put
+            menu = pystray.Menu(
+                pystray.MenuItem("Открыть ReaperSight", lambda icon, item: put("show"), default=True),
+                pystray.MenuItem("Показывать прицел", lambda icon, item: put("toggle"),
+                                 checked=lambda item: self.master_on),
+                pystray.Menu.SEPARATOR,
+                pystray.MenuItem("Выход", lambda icon, item: put("quit")))
+            self.tray_icon = pystray.Icon("ReaperSight", image, "ReaperSight", menu)
+            self.tray_icon.run_detached()
+        self.root.withdraw()
+        if not self.settings.get("tray_hint_shown"):
+            self.settings["tray_hint_shown"] = True
+            save_settings(self.settings)
+            icon = self.tray_icon
+            self.root.after(700, lambda: icon.notify(
+                "Прицел продолжает работать. Чтобы открыть окно, нажми на значок в трее.",
+                "ReaperSight свёрнут в трей"))
+
+    def stop_tray(self):
+        if self.tray_icon is not None:
+            try:
+                self.tray_icon.stop()
+            except Exception:
+                pass
+            self.tray_icon = None
+
+    def show_window(self):
+        self.stop_tray()
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def quit_app(self):
+        self.stop_tray()
         save_settings(self.settings)
         self.root.destroy()
 
