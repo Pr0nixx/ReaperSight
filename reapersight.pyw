@@ -9,11 +9,18 @@ import json
 import math
 import os
 import queue
+import random
 import sys
 import time
 import ctypes
 import tkinter as tk
 from tkinter import colorchooser
+
+try:   # размытие фона в окне настроек: нужен Pillow (ImageGrab, ImageFilter, ImageTk)
+    from PIL import Image as _PILImage, ImageGrab, ImageFilter, ImageTk
+    BLUR_OK = True
+except Exception:
+    BLUR_OK = False
 
 try:   # трей: нужны pystray и Pillow; если их нет, закрытие окна просто закрывает программу
     import pystray
@@ -42,6 +49,16 @@ TEXT, MUTED = "#eef0f8", "#8088a6"
 ACC1, ACC2 = "#7c5cff", "#38bdf8"
 TRACK = "#2a2f47"
 PREV1, PREV2 = "#0c101c", "#1a2140"
+APP_VERSION = "1.3.0"
+
+THEME_KEYS = ("BG_TOP", "BG_BOT", "CARD", "CARD_HI", "BORDER", "TEXT", "MUTED", "ACC1", "ACC2", "TRACK", "PREV1", "PREV2")
+THEMES = {
+    "default": {k: globals()[k] for k in THEME_KEYS},
+    # рождественская тема: хвойный зелёный, бордовый, красно-зелёный градиент
+    "xmas": {"BG_TOP": "#07170f", "BG_BOT": "#1d0a10", "CARD": "#12261c", "CARD_HI": "#1c3a2a",
+             "BORDER": "#2f5a43", "TEXT": "#f7f3e8", "MUTED": "#9db9a8", "ACC1": "#e63946",
+             "ACC2": "#2ecc71", "TRACK": "#2a4a38", "PREV1": "#06120c", "PREV2": "#15321f"},
+}
 
 
 def F(size, bold=False):
@@ -82,7 +99,7 @@ PRESETS = [
     preset("T-образный", "Без верхней линии", "tcross", 8, 3, 2, "#ffff00"),
     preset("X-прицел", "Диагонали", "x", 6, 2, 1, "#ff8800"),
 ]
-DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "donk", "tray_hint_shown": False}   # 0x02 = ПКМ
+DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "donk", "tray_hint_shown": False, "xmas": False}   # 0x02 = ПКМ
 
 
 def clamp(v, lo, hi):
@@ -294,7 +311,8 @@ def crosshair_rects(ch):
     hi = lo + t
     fills = []
     if kind in ("cross", "tcross"):
-        fills = [(g, lo, g + s, hi), (-g - s, lo, -g, hi), (lo, g, hi, g + s)]
+        odd = t % 2   # при нечётной толщине центр креста лежит на пикселе: зазор считаем симметрично
+        fills = [(g + odd, lo, g + odd + s, hi), (-g - s, lo, -g, hi), (lo, g + odd, hi, g + odd + s)]
         if kind == "cross":
             fills.append((lo, -g - s, hi, -g))
         if ch.get("dot"):
@@ -330,7 +348,8 @@ def draw_crosshair(cv, ch, ox, oy, sc, tag):
 
 # ---------- виджеты ----------
 class Button(tk.Canvas):
-    def __init__(self, parent, text, command, w, h, kind="ghost", bg=CARD, r=11):
+    def __init__(self, parent, text, command, w, h, kind="ghost", bg=None, r=11):
+        bg = bg or CARD
         super().__init__(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self.w, self.h, self.r, self.kind, self.text, self.command = w, h, r, kind, text, command
         self.hover = 0.0
@@ -363,7 +382,8 @@ class Button(tk.Canvas):
 
 
 class Toggle(tk.Canvas):
-    def __init__(self, parent, value, command, bg=CARD):
+    def __init__(self, parent, value, command, bg=None):
+        bg = bg or CARD
         super().__init__(parent, width=46, height=26, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self.value, self.command = value, command
         self.pos = 1.0 if value else 0.0
@@ -393,7 +413,8 @@ class Toggle(tk.Canvas):
 class Slider(tk.Canvas):
     PAD = 12
 
-    def __init__(self, parent, lo, hi, value, command, width, bg=CARD):
+    def __init__(self, parent, lo, hi, value, command, width, bg=None):
+        bg = bg or CARD
         super().__init__(parent, width=width, height=28, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self.lo, self.hi, self.w, self.command, self.value = lo, hi, width, command, value
         self.knob, self.hov, self.drag = 8.0, False, False
@@ -456,7 +477,8 @@ class Slider(tk.Canvas):
 
 
 class Swatch(tk.Canvas):
-    def __init__(self, parent, color, command, bg=CARD):
+    def __init__(self, parent, color, command, bg=None):
+        bg = bg or CARD
         super().__init__(parent, width=30, height=30, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self.color, self.command = color, command
         self.hov, self.sel = 0.0, 0.0
@@ -486,7 +508,8 @@ class Swatch(tk.Canvas):
 
 
 class SearchBox(tk.Canvas):
-    def __init__(self, parent, var, w, h, bg=CARD):
+    def __init__(self, parent, var, w, h, bg=None):
+        bg = bg or CARD
         super().__init__(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0)
         self.w, self.h, self.var = w, h, var
         self.focus = 0.0
@@ -558,7 +581,8 @@ class Row(tk.Canvas):
 
 
 class ScrollList(tk.Frame):
-    def __init__(self, parent, width, height, bg=CARD):
+    def __init__(self, parent, width, height, bg=None):
+        bg = bg or CARD
         super().__init__(parent, bg=bg, width=width, height=height)
         self.pack_propagate(False)
         self.view_h = height
@@ -571,10 +595,113 @@ class ScrollList(tk.Frame):
         self.canvas.bind_all("<MouseWheel>", self._wheel, add="+")
 
     def _wheel(self, e):
-        x0, y0 = self.winfo_rootx(), self.winfo_rooty()
-        inside = x0 <= e.x_root <= x0 + self.winfo_width() and y0 <= e.y_root <= y0 + self.winfo_height()
-        if inside and self.inner.winfo_reqheight() > self.view_h:
-            self.canvas.yview_scroll(int(-e.delta / 120) * 3, "units")
+        try:
+            x0, y0 = self.winfo_rootx(), self.winfo_rooty()
+            inside = x0 <= e.x_root <= x0 + self.winfo_width() and y0 <= e.y_root <= y0 + self.winfo_height()
+            if inside and self.winfo_viewable() and self.inner.winfo_reqheight() > self.view_h:
+                self.canvas.yview_scroll(int(-e.delta / 120) * 3, "units")
+        except tk.TclError:
+            pass   # список уже пересоздан
+
+
+class IconButton(tk.Canvas):
+    """Круглая иконка-кнопка: шестерёнка (вращается при наведении) или крестик."""
+
+    def __init__(self, parent, kind, size, command, bg=None):
+        super().__init__(parent, width=size, height=size, bg=bg or BG_TOP, highlightthickness=0, bd=0, cursor="hand2")
+        self.kind, self.size, self.command = kind, size, command
+        self.hover = 0.0
+        self.bind("<Enter>", lambda e: tween(self, "hv", self.hover, 1.0, 180, self._set))
+        self.bind("<Leave>", lambda e: tween(self, "hv", self.hover, 0.0, 240, self._set))
+        self.bind("<Button-1>", lambda e: self.command())
+        self.draw()
+
+    def _set(self, v):
+        self.hover = v
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        s, c = self.size, self.size / 2
+        fill = lerp(CARD, CARD_HI, 0.4 + 0.6 * self.hover)
+        round_rect(self, 1, 1, s - 1, s - 1, 12, fill=fill, outline=lerp(BORDER, ACC1, self.hover * 0.9))
+        col = lerp(MUTED, TEXT, self.hover)
+        if self.kind == "gear":
+            rot = math.radians(60 * self.hover)
+            step = 2 * math.pi / 8
+            pts = []
+            for i in range(8):
+                a = i * step + rot
+                for da, r in ((-0.30, 7.6), (-0.15, 10.4), (0.15, 10.4), (0.30, 7.6)):
+                    pts += [c + math.cos(a + da * step * 1.6) * r, c + math.sin(a + da * step * 1.6) * r]
+            self.create_polygon(pts, fill=col, outline="")
+            self.create_oval(c - 3.4, c - 3.4, c + 3.4, c + 3.4, fill=fill, outline="")
+        else:
+            self.create_line(c - 6, c - 6, c + 6, c + 6, fill=col, width=2, capstyle="round")
+            self.create_line(c - 6, c + 6, c + 6, c - 6, fill=col, width=2, capstyle="round")
+
+
+class Snow:
+    """Снег поверх окна: отдельное прозрачное окно, клики проходят сквозь него."""
+
+    def __init__(self, root, w, h, count=90):
+        self.root, self.w, self.h = root, w, h
+        self.alive = True
+        self.win = tk.Toplevel(root)
+        self.win.overrideredirect(True)
+        self.win.configure(bg=TRANSPARENT)
+        self.win.attributes("-transparentcolor", TRANSPARENT)
+        self.win.transient(root)
+        self.canvas = tk.Canvas(self.win, width=w, height=h, bg=TRANSPARENT, highlightthickness=0, bd=0)
+        self.canvas.pack()
+        self.sync()
+        make_click_through(self.win)
+        colors = ("#ffffff", "#eaf4ff", "#d4e8ff")
+        self.flakes = []
+        for _ in range(count):
+            r = random.choice((1, 1.5, 2, 2.5, 3))
+            x0, y = random.uniform(0, w), random.uniform(0, h)
+            item = self.canvas.create_oval(0, 0, 1, 1, fill=random.choice(colors), outline="")
+            self.flakes.append({"id": item, "x0": x0, "y": y, "r": r, "vy": 14 * r + random.uniform(5, 25),
+                                "amp": random.uniform(4, 16), "ph": random.uniform(0, 6.28)})
+        root.bind("<Configure>", self._on_conf, add="+")
+        self.last = time.perf_counter()
+        self.tick()
+
+    def sync(self):
+        try:
+            self.win.geometry(f"{self.w}x{self.h}+{self.root.winfo_rootx()}+{self.root.winfo_rooty()}")
+        except tk.TclError:
+            pass
+
+    def _on_conf(self, e):
+        if self.alive and e.widget is self.root:
+            self.sync()
+
+    def tick(self):
+        if not self.alive:
+            return
+        now = time.perf_counter()
+        dt = min(0.1, now - self.last)
+        self.last = now
+        try:
+            if self.win.winfo_viewable():
+                for f in self.flakes:
+                    f["y"] += f["vy"] * dt
+                    if f["y"] > self.h + 6:
+                        f["y"], f["x0"] = -6, random.uniform(0, self.w)
+                    x, r = f["x0"] + math.sin(f["ph"] + f["y"] / 38) * f["amp"], f["r"]
+                    self.canvas.coords(f["id"], x - r, f["y"] - r, x + r, f["y"] + r)
+            self.win.after(33, self.tick)
+        except tk.TclError:
+            self.alive = False
+
+    def stop(self):
+        self.alive = False
+        try:
+            self.win.destroy()
+        except tk.TclError:
+            pass
 
 
 # ---------- оверлей ----------
@@ -626,6 +753,9 @@ class App:
 
         self.screen_h = root.winfo_screenheight()
         self.settings = load_settings()
+        self.xmas = bool(self.settings.get("xmas"))
+        if self.xmas:
+            self.set_palette(True)
         self.user = load_user_items()
         self.items = []
         self.rebuild_items()
@@ -634,6 +764,13 @@ class App:
         self.current = dict(self.items[self.selected])
 
         self.master_on = True
+        self.modal_open = False
+        self.modal_closing = False
+        self.modal_hidden = []
+        self.modal_widgets = []
+        self.blur_frames = None
+        self._mdy = 0.0
+        self.snow = None
         self.tray_icon = None
         self.tray_q = queue.Queue()
         self.overlay_visible = True
@@ -650,7 +787,10 @@ class App:
         self.query.trace_add("write", lambda *a: self.build_rows())
         self.poll()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.bind("<Escape>", lambda e: self.close_settings())
         dark_title_bar(root)
+        if self.xmas:
+            root.after(450, self.start_snow)
         tween(root, "fade", 0.0, 1.0, 380, lambda v: root.attributes("-alpha", v))
 
     # ----- данные -----
@@ -661,14 +801,15 @@ class App:
     def bg_at(self, y):
         return lerp(BG_TOP, BG_BOT, y / H)
 
-    def card(self, x1, y1, x2, y2, r=18):
+    def card(self, x1, y1, x2, y2, r=18, tag=None):
         cv = self.cv
+        kw = {"tags": tag} if tag else {}
         base = self.bg_at((y1 + y2) / 2)
         for i in range(10, 0, -1):
             sp = i * 1.3
             round_rect(cv, x1 - sp, y1 - sp + 5, x2 + sp, y2 + sp + 5, r + sp,
-                       fill=lerp(base, "#000000", 0.035 * (11 - i)), outline="")
-        round_rect(cv, x1, y1, x2, y2, r, fill=CARD, outline=BORDER)
+                       fill=lerp(base, "#000000", 0.035 * (11 - i)), outline="", **kw)
+        round_rect(cv, x1, y1, x2, y2, r, fill=CARD, outline=BORDER, **kw)
 
     def label(self, x, y, text, **kw):
         kw.setdefault("fill", MUTED)
@@ -676,8 +817,9 @@ class App:
         kw.setdefault("anchor", "w")
         return self.cv.create_text(x, y, text=text, **kw)
 
-    def put(self, widget, x, y, anchor="nw"):
-        return self.cv.create_window(x, y, window=widget, anchor=anchor)
+    def put(self, widget, x, y, anchor="nw", tags=None):
+        kw = {"tags": tags} if tags else {}
+        return self.cv.create_window(x, y, window=widget, anchor=anchor, **kw)
 
     def build_ui(self):
         cv = self.cv = tk.Canvas(self.root, width=W, height=H, highlightthickness=0, bd=0, bg=BG_BOT)
@@ -694,8 +836,9 @@ class App:
         cv.create_text(84, 28, anchor="w", text="ReaperSight", fill=TEXT, font=F(24, True))
         cv.create_text(84, 52, anchor="w", text="Прицел для любых шутеров", fill=MUTED, font=F(12))
         cv.create_text(W - 24 - 46 - 12, 38, anchor="e", text="Показывать прицел", fill=MUTED, font=F(12))
-        self.master_toggle = Toggle(cv, True, self.on_master, bg=BG_TOP)
+        self.master_toggle = Toggle(cv, self.master_on, self.on_master, bg=BG_TOP)
         self.put(self.master_toggle, W - 24 - 46, 25)
+        self.put(IconButton(cv, "gear", 38, self.open_settings, bg=self.bg_at(39)), 614, 20)
 
         # левая карточка: список
         self.card(24, 84, 332, H - 24)
@@ -766,6 +909,8 @@ class App:
 
         self.toast_bg = self.bg_at(H - 16)
         self.toast_id = cv.create_text(PV_X + PV_W / 2, H - 16, text="", fill=self.toast_bg, font=F(13))
+        if self.xmas:
+            self.draw_garland()
 
     def build_rows(self):
         for w in self.list.inner.winfo_children():
@@ -994,6 +1139,226 @@ class App:
         self.toast_a = a
         self.cv.itemconfigure(self.toast_id, fill=lerp(self.toast_bg, TEXT, a))
 
+    # ----- тема, снег, гирлянда -----
+    def set_palette(self, xmas):
+        globals().update(THEMES["xmas" if xmas else "default"])
+        self.root.configure(bg=BG_BOT)
+
+    def start_snow(self):
+        if IS_WIN and self.snow is None and self.xmas:
+            self.snow = Snow(self.root, W, H)
+
+    def stop_snow(self):
+        if self.snow is not None:
+            self.snow.stop()
+            self.snow = None
+
+    def snow_show(self, visible):
+        if self.snow is not None:
+            try:
+                if visible:
+                    self.snow.sync()
+                    self.snow.win.deiconify()
+                else:
+                    self.snow.win.withdraw()
+            except tk.TclError:
+                pass
+
+    def draw_garland(self):
+        cv = self.cv
+        wire, n = lerp(BG_BOT, "#3c7a52", 0.9), 7
+        seg = W / n
+        pts = []
+        for i in range(n * 12 + 1):
+            x = i * seg / 12
+            t = (x % seg) / seg
+            pts += [x, 2 + 8 * math.sin(math.pi * t)]
+        cv.create_line(*pts, fill=wire, width=2)
+        cols = ["#ff4d4d", "#ffd24d", "#4dff88", "#4db8ff"]
+        self.bulbs, k = [], 0
+        for i in range(n):
+            for frac in (0.25, 0.5, 0.75):
+                x, y = i * seg + frac * seg, 2 + 8 * math.sin(math.pi * frac)
+                if x < 80:
+                    continue
+                cv.create_line(x, y, x, y + 4, fill=wire, width=2)
+                b = cv.create_oval(x - 3.5, y + 4, x + 3.5, y + 12, fill=cols[k % 4], outline="")
+                self.bulbs.append((b, cols[k % 4]))
+                k += 1
+        self.blink_tick = 0
+        self._blink(cv)
+
+    def _blink(self, cv):
+        if cv is not self.cv:
+            return
+        try:
+            for k, (b, col) in enumerate(self.bulbs):
+                cv.itemconfigure(b, fill=col if (self.blink_tick + k) % 2 == 0 else lerp(col, BG_TOP, 0.7))
+            self.blink_tick += 1
+            self.root.after(520, lambda: self._blink(cv))
+        except tk.TclError:
+            pass
+
+    # ----- настройки: окно поверх размытого фона -----
+    def make_blur_frames(self):
+        if not (BLUR_OK and IS_WIN):
+            return None
+        try:
+            self.root.update()
+            x, y = self.root.winfo_rootx(), self.root.winfo_rooty()
+            ox, oy = (self.root.winfo_screenwidth() - SIZE) // 2, (self.root.winfo_screenheight() - SIZE) // 2
+            hide = (self.overlay_visible and x < ox + SIZE and ox < x + W and y < oy + SIZE and oy < y + H)
+            if hide:   # прицел не должен попасть в размытый снимок
+                self.overlay.set_visible(False)
+                self.root.update()
+            try:
+                shot = ImageGrab.grab(bbox=(x, y, x + W, y + H), include_layered_windows=True, all_screens=True)
+            finally:
+                if hide:
+                    self.overlay.set_visible(True)
+            shot = shot.convert("RGB")
+            if shot.size != (W, H):
+                shot = shot.resize((W, H))
+            blurred = shot.filter(ImageFilter.GaussianBlur(10))
+            blurred = _PILImage.blend(blurred, _PILImage.new("RGB", (W, H), (0, 0, 0)), 0.42)
+            return [ImageTk.PhotoImage(_PILImage.blend(shot, blurred, t / 6)) for t in range(1, 7)]
+        except Exception:
+            return None
+
+    def _set_blur(self, i):
+        try:
+            self.cv.itemconfigure(self.blur_item, image=self.blur_frames[i])
+        except (tk.TclError, TypeError, IndexError, AttributeError):
+            pass
+
+    def open_settings(self, animate=True):
+        if self.modal_open:
+            return
+        self.modal_open, self.modal_closing = True, False
+        cv = self.cv
+        frames = self.make_blur_frames()
+        self.modal_hidden = [i for i in cv.find_all() if cv.type(i) == "window"]
+        for i in self.modal_hidden:
+            cv.itemconfigure(i, state="hidden")
+        self.blur_frames = frames
+        if frames:
+            self.blur_item = cv.create_image(0, 0, anchor="nw", image=frames[0 if animate else -1],
+                                             tags=("modal", "modal_bg"))
+            if animate:
+                tween(cv, "blur", 0, len(frames) - 1, 260, lambda v: self._set_blur(int(round(v))))
+        else:   # без Pillow: просто затемнение
+            self.blur_item = cv.create_rectangle(0, 0, W, H, fill="#000000", stipple="gray50", outline="",
+                                                 tags=("modal", "modal_bg"))
+        cv.tag_bind("modal_bg", "<Button-1>", lambda e: self.close_settings())
+        offset = 30 if animate else 0
+        self.build_settings_card(offset)
+        if animate:
+            self._mdy = float(offset)
+
+            def slide(v):
+                cv.move("modal_card", 0, v - self._mdy)
+                self._mdy = v
+            tween(cv, "mslide", float(offset), 0.0, 280, slide)
+
+    def build_settings_card(self, dy=0):
+        cv = self.cv
+        CW, CH = 480, 560
+        x0, y0 = (W - CW) // 2, (H - CH) // 2 + dy
+        tg = ("modal", "modal_card")
+        self.modal_widgets = []
+        self.card(x0, y0, x0 + CW, y0 + CH, r=22, tag=tg)
+
+        def widget(w, x, y):
+            self.modal_widgets.append(w)
+            self.put(w, x, y, tags=tg)
+
+        self.label(x0 + 28, y0 + 40, "Настройки", fill=TEXT, font=F(22, True), tags=tg)
+        widget(IconButton(cv, "close", 34, self.close_settings, bg=CARD), x0 + CW - 28 - 34, y0 + 22)
+
+        self.label(x0 + 28, y0 + 86, "О ПРОГРАММЕ", tags=tg)
+        logo = getattr(self, "logo", None)
+        if logo is not None:
+            cv.create_image(x0 + 28, y0 + 104, anchor="nw", image=logo, tags=tg)
+        cv.create_text(x0 + 90, y0 + 120, anchor="w", text="ReaperSight", fill=TEXT, font=F(18, True), tags=tg)
+        cv.create_text(x0 + 90, y0 + 144, anchor="w", text=f"Версия {APP_VERSION}", fill=MUTED, font=F(13), tags=tg)
+        cv.create_text(x0 + 28, y0 + 178, anchor="nw", width=CW - 56, fill=TEXT, font=F(13), tags=tg,
+                       text="Лёгкий оверлей-прицел для любых шутеров: готовые и свои прицелы, "
+                            "скрытие по зажатой кнопке и сворачивание в трей.")
+
+        self.label(x0 + 28, y0 + 269, "Папка с данными", fill=TEXT, font=F(13), tags=tg)
+        widget(Button(cv, "Открыть", self.open_data_folder, 120, 34, "ghost"), x0 + CW - 28 - 120, y0 + 252)
+        cv.create_text(x0 + 28, y0 + 298, anchor="nw", width=CW - 56, text=DATA_DIR, fill=MUTED,
+                       font=F(11), tags=tg)
+        cv.create_text(x0 + 28, y0 + 340, anchor="nw", width=CW - 56, fill=MUTED, font=F(12), tags=tg,
+                       text="Для работы поверх игры включи в ней режим «Окно без рамки». "
+                            "Некоторые античиты могут запрещать оверлеи, учитывай правила игры.")
+
+        cv.create_line(x0 + 28, y0 + 396, x0 + CW - 28, y0 + 396, fill=BORDER, tags=tg)
+        cv.create_text(x0 + 28, y0 + 424, anchor="w", text="X-mas mode", fill=TEXT, font=F(15, True), tags=tg)
+        cv.create_text(x0 + 28, y0 + 447, anchor="w", text="Снегопад и праздничные цвета", fill=MUTED,
+                       font=F(12), tags=tg)
+        widget(Toggle(cv, self.xmas, self.switch_xmas), x0 + CW - 28 - 46, y0 + 411)
+
+        widget(Button(cv, "Закрыть", self.close_settings, CW - 56, 44, "primary"), x0 + 28, y0 + CH - 32 - 44)
+
+    def close_settings(self):
+        if not self.modal_open or self.modal_closing:
+            return
+        self.modal_closing = True
+        cv = self.cv
+        n = len(self.blur_frames) if self.blur_frames else 0
+        self._mdy = 0.0
+
+        def step(v):
+            cv.move("modal_card", 0, v - self._mdy)
+            self._mdy = v
+            if n:
+                self._set_blur(max(0, int(round((n - 1) * (1 - v / 26.0)))))
+        tween(cv, "mclose", 0.0, 26.0, 200, step)
+        self.root.after(215, self._finish_close)
+
+    def _finish_close(self):
+        try:
+            self.cv.delete("modal")
+            for i in self.modal_hidden:
+                self.cv.itemconfigure(i, state="normal")
+        except tk.TclError:
+            pass
+        for w in self.modal_widgets:
+            try:
+                w.destroy()
+            except tk.TclError:
+                pass
+        self.modal_widgets, self.blur_frames = [], None
+        self.modal_open = self.modal_closing = False
+
+    def open_data_folder(self):
+        if IS_WIN:
+            os.startfile(DATA_DIR)   # noqa: S606
+
+    def switch_xmas(self, value):
+        self.xmas = bool(value)
+        self.settings["xmas"] = self.xmas
+        save_settings(self.settings)
+        self.root.after(320, self._reapply_theme)   # даём ползунку доехать
+
+    def _reapply_theme(self):
+        self.set_palette(self.xmas)
+        self.modal_open = self.modal_closing = False
+        self.blur_frames, self.modal_widgets = None, []
+        try:
+            self.cv.destroy()
+        except tk.TclError:
+            pass
+        self.build_ui()
+        self.select(self.selected, animate=False)
+        if self.xmas:
+            self.start_snow()
+        else:
+            self.stop_snow()
+        self.root.update()
+        self.open_settings(animate=False)
+
     # ----- трей -----
     def on_close(self):
         if TRAY_OK:
@@ -1014,6 +1379,7 @@ class App:
             self.tray_icon = pystray.Icon("ReaperSight", image, "ReaperSight", menu)
             self.tray_icon.run_detached()
         self.root.withdraw()
+        self.snow_show(False)
         if not self.settings.get("tray_hint_shown"):
             self.settings["tray_hint_shown"] = True
             save_settings(self.settings)
@@ -1033,11 +1399,13 @@ class App:
     def show_window(self):
         self.stop_tray()
         self.root.deiconify()
+        self.snow_show(True)
         self.root.lift()
         self.root.focus_force()
 
     def quit_app(self):
         self.stop_tray()
+        self.stop_snow()
         save_settings(self.settings)
         self.root.destroy()
 
