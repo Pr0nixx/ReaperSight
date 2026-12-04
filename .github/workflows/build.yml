@@ -28,7 +28,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip pyinstaller pystray pillow
-          pyinstaller --noconfirm --clean --onefile --noconsole --hidden-import pystray._win32 --name ReaperSight --icon assets/reapersight.ico reapersight.pyw
+          pyinstaller --noconfirm --clean --onefile --noconsole --hidden-import pystray._win32 --hidden-import PIL._tkinter_finder --name ReaperSight --icon assets/reapersight.ico reapersight.pyw
 
       - name: Install Inno Setup
         shell: pwsh
