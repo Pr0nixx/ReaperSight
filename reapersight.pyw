@@ -49,7 +49,7 @@ TEXT, MUTED = "#eef0f8", "#8088a6"
 ACC1, ACC2 = "#7c5cff", "#38bdf8"
 TRACK = "#2a2f47"
 PREV1, PREV2 = "#0c101c", "#1a2140"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.0.0"
 
 THEME_KEYS = ("BG_TOP", "BG_BOT", "CARD", "CARD_HI", "BORDER", "TEXT", "MUTED", "ACC1", "ACC2", "TRACK", "PREV1", "PREV2")
 THEMES = {
@@ -99,7 +99,10 @@ PRESETS = [
     preset("T-образный", "Без верхней линии", "tcross", 8, 3, 2, "#ffff00"),
     preset("X-прицел", "Диагонали", "x", 6, 2, 1, "#ff8800"),
 ]
-DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "donk", "tray_hint_shown": False, "xmas": False}   # 0x02 = ПКМ
+DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "donk", "tray_hint_shown": False, "xmas": False, "tweaks": {}}   # 0x02 = ПКМ
+
+
+TWEAK_KEYS = ("size", "gap", "thickness", "outline", "dot", "color")   # что запоминается для каждого прицела
 
 
 def clamp(v, lo, hi):
@@ -122,9 +125,11 @@ def load_settings():
             data = json.load(f)
         if not isinstance(data.get("selected"), str):
             data["selected"] = "donk"
-        return {**DEFAULT_SETTINGS, **data}
+        merged = {**DEFAULT_SETTINGS, **data}
+        merged["tweaks"] = dict(merged["tweaks"]) if isinstance(merged.get("tweaks"), dict) else {}
+        return merged
     except (OSError, json.JSONDecodeError, AttributeError):
-        return dict(DEFAULT_SETTINGS)
+        return {**DEFAULT_SETTINGS, "tweaks": {}}
 
 
 def save_settings(s):
@@ -186,7 +191,7 @@ def tween(w, key, a, b, ms, cb, easing=ease_out):
         try:
             cb(a + (b - a) * easing(t))
             if t < 1:
-                jobs[key] = w.after(16, step)
+                jobs[key] = w.after(8, step)
             else:
                 jobs.pop(key, None)
         except tk.TclError:
@@ -241,13 +246,14 @@ def vk_name(vk):
     return f"Key {vk}"
 
 
-def make_click_through(win):
+def make_click_through(win, no_activate=False):
     if not IS_WIN:
         return
     win.update_idletasks()
     hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
     style = user32.GetWindowLongW(hwnd, -20)
-    user32.SetWindowLongW(hwnd, -20, style | 0x80000 | 0x20 | 0x80)
+    flags = 0x80000 | 0x20 | 0x80 | (0x08000000 if no_activate else 0)
+    user32.SetWindowLongW(hwnd, -20, style | flags)
 
 
 def dark_title_bar(win):
@@ -347,38 +353,63 @@ def draw_crosshair(cv, ch, ox, oy, sc, tag):
 
 
 # ---------- виджеты ----------
+_GRAD_CACHE = {}
+
+
+def gradient_frames(w, h, levels=6):
+    """Градиент кнопки в нескольких степенях подсветки (готовые картинки, переключаются мгновенно)."""
+    key = (w, h, ACC1, ACC2)
+    if key not in _GRAD_CACHE:
+        frames = []
+        for i in range(levels):
+            lv = i / (levels - 1) * 0.30
+            c1, c2 = lerp(ACC1, "#ffffff", lv), lerp(ACC2, "#ffffff", lv)
+            img = tk.PhotoImage(width=w, height=1)
+            img.put("{" + " ".join(lerp(c1, c2, x / max(1, w - 1)) for x in range(w)) + "}")
+            frames.append(img.zoom(1, h))
+        _GRAD_CACHE[key] = frames
+    return _GRAD_CACHE[key]
+
+
+def corner_masks(cv, w, h, r, color):
+    """Скругляет углы прямоугольной картинки, закрашивая их цветом фона."""
+    for x, y, sx, sy in ((0, 0, 1, 1), (w, 0, -1, 1), (0, h, 1, -1), (w, h, -1, -1)):
+        pts = [x, y, x + sx * r, y]
+        for k in range(9):
+            phi = math.radians(90 * k / 8)
+            pts += [x + sx * r - sx * r * math.sin(phi), y + sy * r - sy * r * math.cos(phi)]
+        cv.create_polygon(pts, fill=color, outline="")
+
+
 class Button(tk.Canvas):
     def __init__(self, parent, text, command, w, h, kind="ghost", bg=None, r=11):
         bg = bg or CARD
         super().__init__(parent, width=w, height=h, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
         self.w, self.h, self.r, self.kind, self.text, self.command = w, h, r, kind, text, command
         self.hover = 0.0
-        self.draw()
+        if kind == "primary":
+            self.frames = gradient_frames(w, h)
+            self.img = self.create_image(0, 0, anchor="nw", image=self.frames[0])
+            corner_masks(self, w, h, r, bg)
+            fg = "#ffffff"
+        else:
+            self.shape = round_rect(self, 1, 1, w - 1, h - 1, r, fill=CARD_HI, outline=BORDER)
+            fg = TEXT
+        self.label = self.create_text(w / 2, h / 2, text=text, fill=fg, font=F(13, True))
         self.bind("<Enter>", lambda e: tween(self, "hv", self.hover, 1.0, 150, self._set_hover))
         self.bind("<Leave>", lambda e: tween(self, "hv", self.hover, 0.0, 200, self._set_hover))
         self.bind("<Button-1>", lambda e: self.command())
 
     def _set_hover(self, v):
         self.hover = v
-        self.draw()
+        if self.kind == "primary":
+            self.itemconfigure(self.img, image=self.frames[int(round(v * (len(self.frames) - 1)))])
+        else:
+            self.itemconfigure(self.shape, fill=lerp(CARD_HI, "#2c3254", v), outline=lerp(BORDER, ACC1, v * 0.9))
 
     def set_text(self, text):
         self.text = text
-        self.draw()
-
-    def draw(self):
-        self.delete("all")
-        if self.kind == "primary":
-            c1 = lerp(ACC1, "#a493ff", self.hover * 0.55)
-            c2 = lerp(ACC2, "#8ad7fb", self.hover * 0.55)
-            rounded_gradient(self, 0, 0, self.w, self.h, self.r, c1, c2, "bg")
-            fg = "#ffffff"
-        else:
-            fill = lerp(CARD_HI, "#2c3254", self.hover)
-            border = lerp(BORDER, ACC1, self.hover * 0.9)
-            round_rect(self, 1, 1, self.w - 1, self.h - 1, self.r, fill=fill, outline=border)
-            fg = TEXT
-        self.create_text(self.w / 2, self.h / 2, text=self.text, fill=fg, font=F(13, True))
+        self.itemconfigure(self.label, text=text)
 
 
 class Toggle(tk.Canvas):
@@ -464,7 +495,7 @@ class Slider(tk.Canvas):
         x = p + (self.value - self.lo) / (self.hi - self.lo) * (self.w - 2 * p)
         self.create_line(p, cy, self.w - p, cy, fill=TRACK, width=6, capstyle="round")
         if x > p:
-            step = 4
+            step = 8
             px = p
             while px < x:
                 nx = min(x, px + step)
@@ -542,18 +573,39 @@ class Row(tk.Canvas):
         super().__init__(parent, width=w, height=h, bg=CARD, highlightthickness=0, bd=0, cursor="hand2")
         self.ch, self.w, self.h = ch, w, h
         self.hov, self.sel = 0.0, 0.0
+        self.bg_item = round_rect(self, 1, 1, w - 1, h - 1, 13, fill=CARD, outline=CARD)
+        round_rect(self, 8, 8, 50, h - 8, 9, fill=PREV1, outline="")
+        self.draw_thumb()
+        self.create_text(62, h / 2 - 9, anchor="w", text=ch["name"], fill=TEXT, font=F(14, True))
+        self.create_text(62, h / 2 + 11, anchor="w", text=ch.get("sub") or "Мой прицел", fill=MUTED, font=F(11))
+        if ch.get("pro"):
+            rounded_gradient(self, w - 50, h / 2 - 9, 38, 18, 9, ACC1, ACC2, "badge")
+            self.create_text(w - 31, h / 2, text="PRO", fill="#ffffff", font=F(10, True))
         self.bind("<Enter>", lambda e: tween(self, "h", self.hov, 1.0, 130, self._h))
         self.bind("<Leave>", lambda e: tween(self, "h", self.hov, 0.0, 200, self._h))
         self.bind("<Button-1>", lambda e: on_click())
-        self.draw()
+        self.paint()
+
+    def draw_thumb(self):
+        _o, _f, ext = crosshair_rects(self.ch)
+        draw_crosshair(self, self.ch, 29, self.h / 2, min(3.0, 15.0 / ext), "th")
+
+    def refresh(self):
+        """Прицел изменили: обновляем маленькое превью."""
+        self.delete("th")
+        self.draw_thumb()
 
     def _h(self, v):
         self.hov = v
-        self.draw()
+        self.paint()
 
     def _s(self, v):
         self.sel = v
-        self.draw()
+        self.paint()
+
+    def paint(self):
+        self.itemconfigure(self.bg_item, fill=lerp(CARD, CARD_HI, max(self.hov * 0.6, self.sel)),
+                           outline=lerp(lerp(CARD, BORDER, self.hov), ACC1, self.sel))
 
     def set_selected(self, flag, animate=True):
         target = 1.0 if flag else 0.0
@@ -561,23 +613,7 @@ class Row(tk.Canvas):
             tween(self, "s", self.sel, target, 220, self._s)
         else:
             self.sel = target
-            self.draw()
-
-    def draw(self):
-        self.delete("all")
-        fill = lerp(CARD, CARD_HI, max(self.hov * 0.6, self.sel))
-        border = lerp(lerp(CARD, BORDER, self.hov), ACC1, self.sel)
-        round_rect(self, 1, 1, self.w - 1, self.h - 1, 13, fill=fill, outline=border)
-        round_rect(self, 8, 8, 50, self.h - 8, 9, fill=PREV1, outline="")
-        _o, _f, ext = crosshair_rects(self.ch)
-        sc = min(3.0, 15.0 / ext)
-        draw_crosshair(self, self.ch, 29, self.h / 2, sc, "th")
-        self.create_text(62, self.h / 2 - 9, anchor="w", text=self.ch["name"], fill=TEXT, font=F(14, True))
-        self.create_text(62, self.h / 2 + 11, anchor="w", text=self.ch.get("sub") or "Мой прицел",
-                         fill=MUTED, font=F(11))
-        if self.ch.get("pro"):
-            rounded_gradient(self, self.w - 50, self.h / 2 - 9, 38, 18, 9, ACC1, ACC2, "badge")
-            self.create_text(self.w - 31, self.h / 2, text="PRO", fill="#ffffff", font=F(10, True))
+            self.paint()
 
 
 class ScrollList(tk.Frame):
@@ -632,8 +668,9 @@ class IconButton(tk.Canvas):
             pts = []
             for i in range(8):
                 a = i * step + rot
-                for da, r in ((-0.30, 7.6), (-0.15, 10.4), (0.15, 10.4), (0.30, 7.6)):
-                    pts += [c + math.cos(a + da * step * 1.6) * r, c + math.sin(a + da * step * 1.6) * r]
+                for da, r in ((-0.27, 7.4), (-0.15, 10.6), (0.15, 10.6), (0.27, 7.4)):
+                    pts += [c + math.cos(a + da * step) * r, c + math.sin(a + da * step) * r]
+            self.create_oval(c - 7.6, c - 7.6, c + 7.6, c + 7.6, fill=col, outline="")
             self.create_polygon(pts, fill=col, outline="")
             self.create_oval(c - 3.4, c - 3.4, c + 3.4, c + 3.4, fill=fill, outline="")
         else:
@@ -642,28 +679,30 @@ class IconButton(tk.Canvas):
 
 
 class Snow:
-    """Снег поверх окна: отдельное прозрачное окно, клики проходят сквозь него."""
+    """Снег поверх окна приложения. Отдельное прозрачное окно (как оверлей прицела), клики проходят сквозь него.
+    Показывается, пока окно ReaperSight активно, чтобы не висеть над другими программами."""
 
     def __init__(self, root, w, h, count=90):
         self.root, self.w, self.h = root, w, h
-        self.alive = True
+        self.alive, self.shown = True, False
         self.win = tk.Toplevel(root)
         self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
         self.win.configure(bg=TRANSPARENT)
         self.win.attributes("-transparentcolor", TRANSPARENT)
-        self.win.transient(root)
+        self.win.geometry(f"{w}x{h}+0+0")
         self.canvas = tk.Canvas(self.win, width=w, height=h, bg=TRANSPARENT, highlightthickness=0, bd=0)
         self.canvas.pack()
-        self.sync()
-        make_click_through(self.win)
+        make_click_through(self.win, no_activate=True)
+        self.win.withdraw()
         colors = ("#ffffff", "#eaf4ff", "#d4e8ff")
         self.flakes = []
         for _ in range(count):
             r = random.choice((1, 1.5, 2, 2.5, 3))
-            x0, y = random.uniform(0, w), random.uniform(0, h)
             item = self.canvas.create_oval(0, 0, 1, 1, fill=random.choice(colors), outline="")
-            self.flakes.append({"id": item, "x0": x0, "y": y, "r": r, "vy": 14 * r + random.uniform(5, 25),
-                                "amp": random.uniform(4, 16), "ph": random.uniform(0, 6.28)})
+            self.flakes.append({"id": item, "x0": random.uniform(0, w), "y": random.uniform(0, h), "r": r,
+                                "vy": 16 * r + random.uniform(5, 25), "amp": random.uniform(4, 16),
+                                "ph": random.uniform(0, 6.28)})
         root.bind("<Configure>", self._on_conf, add="+")
         self.last = time.perf_counter()
         self.tick()
@@ -675,8 +714,15 @@ class Snow:
             pass
 
     def _on_conf(self, e):
-        if self.alive and e.widget is self.root:
+        if self.alive and self.shown and e.widget is self.root:
             self.sync()
+
+    def _root_active(self):
+        try:
+            hwnd = user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
+            return self.root.state() == "normal" and user32.GetForegroundWindow() == hwnd
+        except Exception:
+            return False
 
     def tick(self):
         if not self.alive:
@@ -685,14 +731,22 @@ class Snow:
         dt = min(0.1, now - self.last)
         self.last = now
         try:
-            if self.win.winfo_viewable():
+            want = self._root_active()
+            if want != self.shown:
+                self.shown = want
+                if want:
+                    self.sync()
+                    self.win.deiconify()
+                else:
+                    self.win.withdraw()
+            if self.shown:
                 for f in self.flakes:
                     f["y"] += f["vy"] * dt
                     if f["y"] > self.h + 6:
                         f["y"], f["x0"] = -6, random.uniform(0, self.w)
                     x, r = f["x0"] + math.sin(f["ph"] + f["y"] / 38) * f["amp"], f["r"]
                     self.canvas.coords(f["id"], x - r, f["y"] - r, x + r, f["y"] + r)
-            self.win.after(33, self.tick)
+            self.win.after(10 if self.shown else 120, self.tick)
         except tk.TclError:
             self.alive = False
 
@@ -795,7 +849,17 @@ class App:
 
     # ----- данные -----
     def rebuild_items(self):
-        self.items = [pro_to_item(p, self.screen_h) for p in PROS] + [dict(p) for p in PRESETS] + self.user
+        base = [pro_to_item(p, self.screen_h) for p in PROS] + [dict(p) for p in PRESETS] + [dict(u) for u in self.user]
+        tweaks = self.settings.get("tweaks", {})
+        self.items = []
+        for it in base:
+            merged = dict(it)
+            saved = tweaks.get(it["name"])
+            if isinstance(saved, dict):
+                for k in TWEAK_KEYS:
+                    if k in saved:
+                        merged[k] = saved[k]
+            self.items.append(merged)
 
     # ----- интерфейс -----
     def bg_at(self, y):
@@ -901,7 +965,7 @@ class App:
 
         # действия
         bw = (PV_W - 20) // 3
-        self.put(Button(cv, "Обновить", self.update_selected, bw, 44, "ghost", bg=self.bg_at(AC_Y + 22)), PV_X, AC_Y)
+        self.put(Button(cv, "Сбросить", self.reset_selected, bw, 44, "ghost", bg=self.bg_at(AC_Y + 22)), PV_X, AC_Y)
         self.put(Button(cv, "Как новый", self.save_new, bw, 44, "primary", bg=self.bg_at(AC_Y + 22)),
                  PV_X + bw + 10, AC_Y)
         self.put(Button(cv, "Удалить", self.delete_selected, bw, 44, "ghost", bg=self.bg_at(AC_Y + 22)),
@@ -929,10 +993,12 @@ class App:
         cv = self.cv
         cv.delete("pvch")
         _o, _f, ext = crosshair_rects(self.current)
-        base = clamp(int(62 / ext), 2, 12)
+        base = min(12.0, 46.0 / ext)   # вместе с анимацией не выходит за рамки карточки
+        if base >= 1:
+            base = int(base)
         draw_crosshair(cv, self.current, PV_X + PV_W / 2, PV_Y + PV_H / 2 + 8, base * mult, "pvch")
         cv.itemconfigure(self.pv_name, text=self.current["name"])
-        cv.itemconfigure(self.pv_zoom, text=f"увеличение ×{base}")
+        cv.itemconfigure(self.pv_zoom, text=f"увеличение ×{base:.1f}" if base < 1 else f"увеличение ×{base}")
 
     # ----- логика -----
     def select(self, i, animate=True):
@@ -964,6 +1030,20 @@ class App:
     def refresh(self):
         self.overlay.draw(self.current)
         self.draw_preview()
+        self.store_tweak()
+
+    def store_tweak(self):
+        """Запоминаем настройки текущего прицела: они сохранятся при смене прицела и после перезапуска."""
+        name = self.current["name"]
+        saved = {k: self.current[k] for k in TWEAK_KEYS if k in self.current}
+        self.settings["tweaks"][name] = saved
+        self.items[self.selected].update(saved)
+        row = self.row_widgets.get(self.selected)
+        if row is not None:
+            row.refresh()
+        if getattr(self, "_save_job", None):
+            self.root.after_cancel(self._save_job)
+        self._save_job = self.root.after(350, lambda: save_settings(self.settings))
 
     def on_tweak(self, key, value):
         self.current[key] = value
@@ -1052,7 +1132,7 @@ class App:
             if want != self.overlay_visible:
                 self.overlay.set_visible(want)
                 self.overlay_visible = want
-        self.root.after(15, self.poll)
+        self.root.after(10, self.poll)
 
     # ----- база -----
     def ask_name(self):
@@ -1088,23 +1168,27 @@ class App:
     def user_index(self):
         return self.selected - len(PROS) - len(PRESETS)
 
-    def update_selected(self):
-        if self.current.get("builtin"):
-            self.toast("Встроенный прицел не меняется. Нажми «Как новый»")
+    def reset_selected(self):
+        name = self.current["name"]
+        tweaks = self.settings["tweaks"]
+        if name not in tweaks:
+            self.toast("Прицел уже в исходном состоянии")
             return
-        ui = self.user_index()
-        name, sub = self.user[ui]["name"], self.user[ui].get("sub", "Мой прицел")
-        self.user[ui] = {**{k: v for k, v in self.current.items() if k not in ("pro", "builtin")}, "name": name, "sub": sub}
-        save_user_items(self.user)
+        del tweaks[name]
+        save_settings(self.settings)
         self.rebuild_items()
         self.build_rows()
-        self.toast("Прицел обновлён")
+        self.select(self.selected)
+        self.toast("Сброшено к исходным настройкам")
 
     def save_new(self):
         name = self.ask_name()
         if not name:
             return
         item = {k: v for k, v in self.current.items() if k not in ("pro", "builtin")}
+        taken, base_name, n = {i["name"] for i in self.items}, name, 2
+        while name in taken:
+            name, n = f"{base_name} ({n})", n + 1
         item["name"], item["sub"] = name, "Мой прицел"
         self.user.append(item)
         save_user_items(self.user)
@@ -1119,6 +1203,7 @@ class App:
         if self.current.get("builtin"):
             self.toast("Встроенные прицелы удалить нельзя")
             return
+        self.settings["tweaks"].pop(self.current["name"], None)
         del self.user[self.user_index()]
         save_user_items(self.user)
         self.rebuild_items()
@@ -1154,15 +1239,7 @@ class App:
             self.snow = None
 
     def snow_show(self, visible):
-        if self.snow is not None:
-            try:
-                if visible:
-                    self.snow.sync()
-                    self.snow.win.deiconify()
-                else:
-                    self.snow.win.withdraw()
-            except tk.TclError:
-                pass
+        pass   # снег сам показывается, пока окно активно
 
     def draw_garland(self):
         cv = self.cv
@@ -1421,6 +1498,16 @@ if __name__ == "__main__":
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ReaperSight.App")
         except Exception:
             pass
+    if IS_WIN:
+        try:
+            ctypes.windll.winmm.timeBeginPeriod(1)   # точный таймер: анимации идут плавнее
+        except Exception:
+            pass
     root = tk.Tk()
     App(root)
     root.mainloop()
+    if IS_WIN:
+        try:
+            ctypes.windll.winmm.timeEndPeriod(1)
+        except Exception:
+            pass
