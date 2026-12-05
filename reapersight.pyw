@@ -78,8 +78,8 @@ def F(size, bold=False):
 
 
 ICON_48 = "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"
-ICON_48_XMAS = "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"
-ICON_64_XMAS = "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"
+ICON_48_XMAS = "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"
+ICON_64_XMAS = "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"
 ICON_64 = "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"
 
 TRANSPARENT = "#010101"   # этот цвет окно оверлея делает прозрачным
@@ -106,7 +106,7 @@ PRESETS = [
     preset("T-образный", "Без верхней линии", "tcross", 8, 3, 2, "#ffff00"),
     preset("X-прицел", "Диагонали", "x", 6, 2, 1, "#ff8800"),
 ]
-DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "Классический крест", "tray_hint_shown": False, "xmas": False, "tweaks": {}, "keys": {}}   # 0x02 = ПКМ
+DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "Классический крест", "tray_hint_shown": False, "xmas": False, "tweaks": {}, "keys": {}, "order": [], "offset": [0, 0]}   # 0x02 = ПКМ
 
 
 HOTKEY_ACTIONS = (   # (идентификатор, название); "hold" хранится в settings["hotkey"], остальные в settings["keys"]
@@ -136,9 +136,14 @@ def load_settings():
         merged["tweaks"] = dict(merged["tweaks"]) if isinstance(merged.get("tweaks"), dict) else {}
         merged["keys"] = {k: v for k, v in merged["keys"].items() if isinstance(v, int)} \
             if isinstance(merged.get("keys"), dict) else {}
+        merged["order"] = [n for n in merged["order"] if isinstance(n, str)] \
+            if isinstance(merged.get("order"), list) else []
+        off = merged.get("offset")
+        merged["offset"] = [max(-20, min(20, int(v))) for v in off[:2]] \
+            if isinstance(off, list) and len(off) == 2 and all(isinstance(v, (int, float)) for v in off) else [0, 0]
         return merged
     except (OSError, json.JSONDecodeError, AttributeError):
-        return {**DEFAULT_SETTINGS, "tweaks": {}, "keys": {}}
+        return {**DEFAULT_SETTINGS, "tweaks": {}, "keys": {}, "order": [], "offset": [0, 0]}
 
 
 def save_settings(s):
@@ -254,6 +259,10 @@ def vk_name(vk):
         if user32.GetKeyNameTextW(scan << 16, buf, 64):
             return buf.value
     return f"Key {vk}"
+
+
+class _POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
 
 
 def make_click_through(win, no_activate=False):
@@ -608,6 +617,32 @@ class Slider(tk.Canvas):
         self.create_oval(x - k, cy - k, x + k, cy + k, fill="#ffffff", outline=lerp(ACC1, ACC2, x / self.w), width=2)
 
 
+class Stepper(tk.Canvas):
+    """Маленький счётчик со значением и кнопками минус и плюс."""
+
+    def __init__(self, parent, value, lo, hi, command, bg=None):
+        bg = bg or CARD
+        super().__init__(parent, width=84, height=30, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        self.value, self.lo, self.hi, self.command = value, lo, hi, command
+        self.bind("<Button-1>", self._click)
+        self.draw()
+
+    def _click(self, e):
+        step = -1 if e.x < 28 else (1 if e.x > 56 else 0)
+        v = max(self.lo, min(self.hi, self.value + step))
+        if step and v != self.value:
+            self.value = v
+            self.draw()
+            self.command(v)
+
+    def draw(self):
+        self.delete("all")
+        round_rect(self, 1, 1, 83, 29, 9, fill=CARD_HI, outline=BORDER)
+        self.create_text(14, 15, text="−", fill=TEXT, font=F(16, True))
+        self.create_text(70, 15, text="+", fill=TEXT, font=F(16, True))
+        self.create_text(42, 15, text=f"{self.value:+d}" if self.value else "0", fill=TEXT, font=F(13, True))
+
+
 class Swatch(tk.Canvas):
     def __init__(self, parent, color, command, bg=None):
         bg = bg or CARD
@@ -670,21 +705,27 @@ class SearchBox(tk.Canvas):
 
 
 class Row(tk.Canvas):
-    def __init__(self, parent, ch, w, h, on_click):
+    def __init__(self, parent, ch, w, h, on_click, on_move=None, up=False, down=False, drag=None):
         super().__init__(parent, width=w, height=h, bg=CARD, highlightthickness=0, bd=0, cursor="hand2")
         self.ch, self.w, self.h = ch, w, h
-        self.hov, self.sel = 0.0, 0.0
+        self.hov, self.sel, self.selected = 0.0, 0.0, False
+        self.on_click, self.on_move, self.up, self.down, self.drag = on_click, on_move, up, down, drag
+        self.press_y, self.dragging = None, False
         self.bg_item = round_rect(self, 1, 1, w - 1, h - 1, 13, fill=CARD, outline=CARD)
         round_rect(self, 8, 8, 50, h - 8, 9, fill=PREV1, outline="")
         self.draw_thumb()
         self.create_text(62, h / 2 - 9, anchor="w", text=ch["name"], fill=TEXT, font=F(14, True))
         self.create_text(62, h / 2 + 11, anchor="w", text=ch.get("sub") or "Мой прицел", fill=MUTED, font=F(11))
-        if ch.get("pro"):
-            rounded_gradient(self, w - 50, h / 2 - 9, 38, 18, 9, ACC1, ACC2, "badge")
-            self.create_text(w - 31, h / 2, text="PRO", fill="#ffffff", font=F(10, True))
+        cx = w - 24   # стрелки перемещения (видны у выбранной строки)
+        for dy, pts in ((-12, ((-6, 3), (6, 3), (0, -4))), (12, ((-6, -3), (6, -3), (0, 4)))):
+            ok = up if dy < 0 else down
+            self.create_polygon([(cx + x, h / 2 + dy + y) for x, y in pts], fill=MUTED if ok else BORDER,
+                                outline="", tags="arrow", state="hidden")
         self.bind("<Enter>", lambda e: tween(self, "h", self.hov, 1.0, 130, self._h))
         self.bind("<Leave>", lambda e: tween(self, "h", self.hov, 0.0, 200, self._h))
-        self.bind("<Button-1>", lambda e: on_click())
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<B1-Motion>", self._motion)
+        self.bind("<ButtonRelease-1>", self._release)
         self.paint()
 
     def draw_thumb(self):
@@ -695,6 +736,29 @@ class Row(tk.Canvas):
         """Прицел изменили: обновляем маленькое превью."""
         self.delete("th")
         self.draw_thumb()
+
+    def _press(self, e):
+        self.press_y, self.dragging = e.y_root, False
+        if self.selected and self.on_move is not None and e.x > self.w - 44:
+            direction = -1 if e.y < self.h / 2 else 1
+            if (direction < 0 and self.up) or (direction > 0 and self.down):
+                self.on_move(direction)
+            self.press_y = None
+            return
+        self.on_click()
+
+    def _motion(self, e):
+        if self.press_y is None or self.drag is None:
+            return
+        if not self.dragging and abs(e.y_root - self.press_y) < 8:
+            return
+        self.dragging = True
+        self.drag[0](e.y_root)
+
+    def _release(self, e):
+        if self.dragging and self.drag is not None:
+            self.drag[1](e.y_root)
+        self.dragging, self.press_y = False, None
 
     def _h(self, v):
         self.hov = v
@@ -709,6 +773,8 @@ class Row(tk.Canvas):
                            outline=lerp(lerp(CARD, BORDER, self.hov), ACC1, self.sel))
 
     def set_selected(self, flag, animate=True):
+        self.selected = flag
+        self.itemconfigure("arrow", state="normal" if flag else "hidden")
         target = 1.0 if flag else 0.0
         if animate:
             tween(self, "s", self.sel, target, 220, self._s)
@@ -1072,18 +1138,48 @@ class Overlay:
         self.win.configure(bg=TRANSPARENT)
         if IS_WIN:
             self.win.attributes("-transparentcolor", TRANSPARENT)
-        sw, sh = self.win.winfo_screenwidth(), self.win.winfo_screenheight()
-        self.win.geometry(f"{SIZE}x{SIZE}+{(sw - SIZE) // 2}+{(sh - SIZE) // 2}")
         self.canvas = tk.Canvas(self.win, width=SIZE, height=SIZE, bg=TRANSPARENT, highlightthickness=0, bd=0)
         self.canvas.pack()
+        self.dx = self.dy = 0   # ручное смещение в пикселях
+        self._placed = None
+        self.recenter()
         make_click_through(self.win)
+
+    def screen_size(self):
+        if IS_WIN:
+            return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+        return self.win.winfo_screenwidth(), self.win.winfo_screenheight()
+
+    def recenter(self):
+        """Ставит окно так, чтобы центр холста точно совпал с центром экрана (с учётом смещения).
+        Реальное положение холста измеряется, поэтому рамки окна и масштабирование не сдвигают прицел."""
+        sw, sh = self.screen_size()
+        self._placed = (sw, sh, self.dx, self.dy)
+        x, y = (sw - SIZE) // 2 + self.dx, (sh - SIZE) // 2 + self.dy
+        self.win.geometry(f"{SIZE}x{SIZE}+{x}+{y}")
+        if IS_WIN:
+            try:
+                self.win.update_idletasks()
+                pt = _POINT(0, 0)
+                user32.ClientToScreen(self.canvas.winfo_id(), ctypes.byref(pt))
+                ex, ey = pt.x - x, pt.y - y
+                if ex or ey:   # окно оказалось не там, где просили: компенсируем
+                    self.win.geometry(f"{SIZE}x{SIZE}+{x - ex}+{y - ey}")
+            except Exception:
+                pass
 
     def draw(self, ch):
         self.canvas.delete("all")
         draw_crosshair(self.canvas, ch, SIZE // 2, SIZE // 2, 1, "x")
 
     def set_visible(self, visible):
-        (self.win.deiconify if visible else self.win.withdraw)()
+        if visible:
+            self.win.deiconify()
+            sw, sh = self.screen_size()
+            if (sw, sh, self.dx, self.dy) != self._placed:   # разрешение или смещение изменились
+                self.recenter()
+        else:
+            self.win.withdraw()
 
 
 # ---------- приложение ----------
@@ -1141,6 +1237,8 @@ class App:
         self.row_widgets = {}
 
         self.overlay = Overlay(root)
+        self.overlay.dx, self.overlay.dy = self.settings["offset"]
+        self.overlay.recenter()
         self.build_ui()
         self.select(self.selected, animate=False)
         self.query.trace_add("write", lambda *a: self.build_rows())
@@ -1165,6 +1263,8 @@ class App:
                     if k in saved:
                         merged[k] = saved[k]
             self.items.append(merged)
+        rank = {n: i for i, n in enumerate(self.settings.get("order", []))}
+        self.items.sort(key=lambda it: rank.get(it["name"], len(rank)))   # неизвестные имена остаются в конце
 
     # ----- интерфейс -----
     def bg_at(self, y):
@@ -1178,21 +1278,21 @@ class App:
             sp = i * 1.3
             round_rect(cv, x1 - sp, y1 - sp + 5, x2 + sp, y2 + sp + 5, r + sp,
                        fill=lerp(base, "#000000", 0.035 * (11 - i)), outline="", **kw)
-        round_rect(cv, x1, y1, x2, y2, r, fill=CARD, outline=BORDER, **kw)
-        if self.xmas:
+        if self.xmas:   # сугроб рисуется ПОД карточкой: виден только верх, как будто снег лежит на краю
             self.snow_cap(x1, y1, x2, r, kw)
+        round_rect(cv, x1, y1, x2, y2, r, fill=CARD, outline=BORDER, **kw)
 
     def snow_cap(self, x1, y1, x2, r, kw):
         """Сугробы вдоль верхнего края карточки (новогодний режим)."""
         cv = self.cv
         rnd = random.Random(int(x1) * 7919 + int(y1) * 104729)
-        snow = "#f4f9ff"
-        cv.create_line(x1 + r, y1 + 1, x2 - r, y1 + 1, fill=snow, width=4, capstyle="round", **kw)
-        x = x1 + r * 0.9
-        while x < x2 - r:
-            rad = rnd.uniform(4.5, 9)
-            cv.create_oval(x - rad, y1 - rad * 0.55, x + rad, y1 + rad * 0.9, fill=snow, outline="", **kw)
-            x += rnd.uniform(rad * 1.2, rad * 2.2)
+        snow, base = "#f6faff", "#dbe8f6"
+        cv.create_line(x1 + r * 0.7, y1 - 1, x2 - r * 0.7, y1 - 1, fill=base, width=5, capstyle="round", **kw)
+        x = x1 + r * 0.8
+        while x < x2 - r * 0.8:
+            rad = rnd.uniform(5, 10.5)
+            cv.create_oval(x - rad, y1 - rad * 0.95, x + rad, y1 + rad * 0.7, fill=snow, outline="", **kw)
+            x += rnd.uniform(rad * 1.0, rad * 1.9)
 
     def label(self, x, y, text, **kw):
         kw.setdefault("fill", MUTED)
@@ -1320,11 +1420,16 @@ class App:
         for w in self.list.inner.winfo_children():
             w.destroy()
         self.row_widgets = {}
+        self.drop_line = None
         q = self.query.get().strip().lower()
+        can_move, count = self.reorder_allowed(), len(self.items)
         for i, ch in enumerate(self.items):
             if q and q not in ch["name"].lower():
                 continue
-            row = Row(self.list.inner, ch, 272, 58, lambda idx=i: self.select(idx))
+            row = Row(self.list.inner, ch, 272, 58, lambda idx=i: self.select(idx),
+                      on_move=lambda d, idx=i: self.root.after(1, lambda: self.move_item(idx, idx + d)),
+                      up=can_move and i > 0, down=can_move and i < count - 1,
+                      drag=(lambda y, idx=i: self.list_drag(idx, y), lambda y, idx=i: self.list_drop(idx, y)))
             row.pack(pady=3)
             row.set_selected(i == self.selected, animate=False)
             self.row_widgets[i] = row
@@ -1586,7 +1691,8 @@ class App:
         return result["v"]
 
     def user_index(self):
-        return self.selected - len(PRESETS)
+        name = self.current["name"]
+        return next(i for i, u in enumerate(self.user) if u["name"] == name)
 
     # ----- свои прицелы: общие помощники -----
     def unique_name(self, name):
@@ -1856,6 +1962,66 @@ class App:
         widget(Button(cv, "Добавить", do_add, 232, 44, "primary"), x0 + 28 + 192, by)
         render()
 
+    # ----- порядок прицелов -----
+    ROW_PITCH = 64   # высота строки 58 + отступы по 3
+
+    def reorder_allowed(self):
+        return not self.query.get().strip()
+
+    def drop_slot(self, y_root):
+        slot = round((y_root - self.list.inner.winfo_rooty()) / self.ROW_PITCH)
+        return clamp(slot, 0, len(self.items))
+
+    def list_drag(self, i, y_root):
+        if not self.reorder_allowed():
+            return
+        top = self.list.winfo_rooty()
+        if y_root < top + 26:   # автопрокрутка у краёв списка
+            self.list.canvas.yview_scroll(-1, "units")
+        elif y_root > top + self.list.winfo_height() - 26:
+            self.list.canvas.yview_scroll(1, "units")
+        if self.drop_line is None:
+            self.drop_line = tk.Frame(self.list.inner, bg=ACC1, height=3)
+        self.drop_line.place(x=8, y=self.drop_slot(y_root) * self.ROW_PITCH - 1, width=256)
+        self.drop_line.lift()
+
+    def list_drop(self, i, y_root):
+        if self.drop_line is not None:
+            self.drop_line.destroy()
+            self.drop_line = None
+        if not self.reorder_allowed():
+            self.toast("Очисти поиск, чтобы менять порядок прицелов")
+            return
+        slot = self.drop_slot(y_root)
+        new = slot if slot <= i else slot - 1
+        if new != i:
+            self.root.after(1, lambda: self.move_item(i, new))
+
+    def move_item(self, old, new):
+        new = clamp(new, 0, len(self.items) - 1)
+        if new == old or not self.reorder_allowed():
+            return
+        names = [it["name"] for it in self.items]
+        names.insert(new, names.pop(old))
+        self.settings["order"] = names
+        save_settings(self.settings)
+        top = self.list.canvas.yview()[0]
+        self.rebuild_items()
+        self.selected = [it["name"] for it in self.items].index(self.current["name"])
+        self.build_rows()
+        self.root.update_idletasks()
+        self.list.canvas.yview_moveto(top)
+        self.ensure_visible(self.selected)
+
+    def ensure_visible(self, idx):
+        c, total = self.list.canvas, max(self.list.inner.winfo_reqheight(), 1)
+        top, view = c.canvasy(0), self.list.view_h
+        y0, y1 = idx * self.ROW_PITCH, idx * self.ROW_PITCH + self.ROW_PITCH
+        if y0 < top:
+            c.yview_moveto(y0 / total)
+        elif y1 > top + view:
+            c.yview_moveto((y1 - view) / total)
+
     def reset_selected(self):
         name = self.current["name"]
         tweaks = self.settings["tweaks"]
@@ -2057,11 +2223,11 @@ class App:
         builder(x0, y0, tg, widget)
 
     def open_settings(self, animate=True):
-        self.open_modal(self.build_settings, 480, 596, animate)
+        self.open_modal(self.build_settings, 480, 652, animate)
 
     def build_settings(self, x0, y0, tg, widget):
         cv = self.cv
-        CW, CH = 480, 596
+        CW, CH = 480, 652
         gt, kt = tg + ("tab_general",), tg + ("tab_keys",)
 
         def gw(w, x, y):
@@ -2095,11 +2261,18 @@ class App:
         cv.create_text(x0 + 28, y0 + 372, anchor="nw", width=CW - 56, fill=MUTED, font=F(12), tags=gt,
                        text="Для работы поверх игры включи в ней режим «Окно без рамки». "
                             "Некоторые античиты могут запрещать оверлеи, учитывай правила игры.")
-        cv.create_line(x0 + 28, y0 + 430, x0 + CW - 28, y0 + 430, fill=BORDER, tags=gt)
-        cv.create_text(x0 + 28, y0 + 458, anchor="w", text="X-mas mode", fill=TEXT, font=F(15, True), tags=gt)
-        cv.create_text(x0 + 28, y0 + 481, anchor="w", text="Снегопад и праздничные цвета", fill=MUTED,
+        cv.create_line(x0 + 28, y0 + 426, x0 + CW - 28, y0 + 426, fill=BORDER, tags=gt)
+        self.label(x0 + 28, y0 + 458, "Смещение прицела, px", fill=TEXT, font=F(13), tags=gt)
+        for i, (axis, name) in enumerate(((0, "X"), (1, "Y"))):
+            bx = x0 + 252 + i * 100
+            self.label(bx, y0 + 458, name, fill=MUTED, font=F(12, True), tags=gt)
+            gw(Stepper(cv, self.settings["offset"][axis], -20, 20, lambda v, a=axis: self.set_offset(a, v)),
+               bx + 14, y0 + 443)
+        cv.create_line(x0 + 28, y0 + 490, x0 + CW - 28, y0 + 490, fill=BORDER, tags=gt)
+        cv.create_text(x0 + 28, y0 + 524, anchor="w", text="Christmas mode", fill=TEXT, font=F(15, True), tags=gt)
+        cv.create_text(x0 + 28, y0 + 547, anchor="w", text="Снегопад и праздничные цвета", fill=MUTED,
                        font=F(12), tags=gt)
-        gw(Toggle(cv, self.xmas, self.switch_xmas), x0 + CW - 28 - 46, y0 + 445)
+        gw(Toggle(cv, self.xmas, self.switch_xmas), x0 + CW - 28 - 46, y0 + 511)
 
         # --- вкладка «Горячие клавиши» ---
         cv.create_text(x0 + 28, y0 + 122, anchor="nw", width=CW - 56, fill=MUTED, font=F(12), tags=kt,
@@ -2179,6 +2352,12 @@ class App:
                     self._outline_shift = shift
         except tk.TclError:
             pass
+
+    def set_offset(self, axis, value):
+        self.settings["offset"][axis] = value
+        self.overlay.dx, self.overlay.dy = self.settings["offset"]
+        self.overlay.recenter()
+        save_settings(self.settings)
 
     def open_data_folder(self):
         if IS_WIN:
