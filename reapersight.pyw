@@ -106,12 +106,14 @@ PRESETS = [
     preset("T-образный", "Без верхней линии", "tcross", 8, 3, 2, "#ffff00"),
     preset("X-прицел", "Диагонали", "x", 6, 2, 1, "#ff8800"),
 ]
-DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "Классический крест", "tray_hint_shown": False, "xmas": False, "tweaks": {}, "keys": {}, "order": [], "offset": [0, 0]}   # 0x02 = ПКМ
+DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "Классический крест", "tray_hint_shown": False, "xmas": False, "tweaks": {}, "keys": {}, "order": [], "offset": [0, 0],
+                    "target": {"mode": "screen", "title": "", "exe": "", "active_only": True}, "hide_capture": False}   # 0x02 = ПКМ
 
 
 HOTKEY_ACTIONS = (   # (идентификатор, название); "hold" хранится в settings["hotkey"], остальные в settings["keys"]
     ("hold", "Скрывать прицел (удерживать)"),
     ("toggle", "Показать / скрыть прицел"),
+    ("capture", "Скрыть прицел на записи"),
     ("next", "Следующий прицел"),
     ("prev", "Предыдущий прицел"),
     ("size_up", "Размер прицела +"),
@@ -138,12 +140,20 @@ def load_settings():
             if isinstance(merged.get("keys"), dict) else {}
         merged["order"] = [n for n in merged["order"] if isinstance(n, str)] \
             if isinstance(merged.get("order"), list) else []
+        tgt = merged.get("target")
+        merged["target"] = {
+            "mode": tgt.get("mode") if tgt.get("mode") in ("screen", "window") else "screen",
+            "title": str(tgt.get("title", "")), "exe": str(tgt.get("exe", "")),
+            "active_only": bool(tgt.get("active_only", True))} if isinstance(tgt, dict) else \
+            {"mode": "screen", "title": "", "exe": "", "active_only": True}
+        merged["hide_capture"] = bool(merged.get("hide_capture"))
         off = merged.get("offset")
         merged["offset"] = [max(-20, min(20, int(v))) for v in off[:2]] \
             if isinstance(off, list) and len(off) == 2 and all(isinstance(v, (int, float)) for v in off) else [0, 0]
         return merged
     except (OSError, json.JSONDecodeError, AttributeError):
-        return {**DEFAULT_SETTINGS, "tweaks": {}, "keys": {}, "order": [], "offset": [0, 0]}
+        return {**DEFAULT_SETTINGS, "tweaks": {}, "keys": {}, "order": [], "offset": [0, 0],
+                "target": {"mode": "screen", "title": "", "exe": "", "active_only": True}, "hide_capture": False}
 
 
 def save_settings(s):
@@ -238,6 +248,105 @@ def rounded_gradient(cv, x0, y0, w, h, r, c1, c2, tag, horizontal=True):
 MOUSE_NAMES = {1: "ЛКМ", 2: "ПКМ", 4: "СКМ", 5: "Мышь 4", 6: "Мышь 5"}
 SPECIAL_NAMES = {0x09: "Tab", 0x10: "Shift", 0x11: "Ctrl", 0x12: "Alt", 0x14: "Caps Lock",
                  0x20: "Space", 0x0D: "Enter", 0x08: "Backspace"}
+
+
+if IS_WIN:
+    from ctypes import wintypes
+    w32 = ctypes.WinDLL("user32")
+    k32 = ctypes.WinDLL("kernel32")
+    dwm = ctypes.WinDLL("dwmapi")
+    _H = wintypes.HWND
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, _H, wintypes.LPARAM)
+    for _f, _a, _r in (
+        (w32.IsWindow, [_H], wintypes.BOOL), (w32.IsWindowVisible, [_H], wintypes.BOOL),
+        (w32.IsIconic, [_H], wintypes.BOOL), (w32.GetForegroundWindow, [], _H),
+        (w32.GetAncestor, [_H, wintypes.UINT], _H), (w32.GetWindowTextLengthW, [_H], ctypes.c_int),
+        (w32.GetWindowTextW, [_H, wintypes.LPWSTR, ctypes.c_int], ctypes.c_int),
+        (w32.GetWindowLongW, [_H, ctypes.c_int], ctypes.c_long),
+        (w32.GetWindowThreadProcessId, [_H, ctypes.POINTER(wintypes.DWORD)], wintypes.DWORD),
+        (w32.GetClientRect, [_H, ctypes.POINTER(wintypes.RECT)], wintypes.BOOL),
+        (w32.ClientToScreen, [_H, ctypes.POINTER(wintypes.POINT)], wintypes.BOOL),
+        (w32.SetWindowDisplayAffinity, [_H, wintypes.DWORD], wintypes.BOOL),
+        (w32.EnumWindows, [WNDENUMPROC, wintypes.LPARAM], wintypes.BOOL),
+        (k32.OpenProcess, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE),
+        (k32.QueryFullProcessImageNameW, [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                          ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
+        (k32.CloseHandle, [wintypes.HANDLE], wintypes.BOOL),
+        (dwm.DwmGetWindowAttribute, [_H, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD], ctypes.c_long),
+    ):
+        _f.argtypes, _f.restype = _a, _r
+
+
+def capture_exclusion_supported():
+    """Скрытие окна от записи (WDA_EXCLUDEFROMCAPTURE) работает с Windows 10 версии 2004 (сборка 19041)."""
+    return IS_WIN and sys.getwindowsversion().build >= 19041
+
+
+def window_title(hwnd):
+    n = w32.GetWindowTextLengthW(hwnd)
+    buf = ctypes.create_unicode_buffer(n + 1)
+    w32.GetWindowTextW(hwnd, buf, n + 1)
+    return buf.value
+
+
+def window_exe(hwnd):
+    pid = wintypes.DWORD()
+    w32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    exe, handle = "", k32.OpenProcess(0x1000, False, pid.value)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if handle:
+        buf, size = ctypes.create_unicode_buffer(520), wintypes.DWORD(520)
+        if k32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            exe = os.path.basename(buf.value)
+        k32.CloseHandle(handle)
+    return exe, pid.value
+
+
+def client_center(hwnd):
+    """Центр рабочей области окна в координатах экрана: (x, y, ширина, высота) или None."""
+    rc = wintypes.RECT()
+    if not w32.GetClientRect(hwnd, ctypes.byref(rc)):
+        return None
+    w, h = rc.right - rc.left, rc.bottom - rc.top
+    pt = wintypes.POINT(0, 0)
+    if w <= 0 or h <= 0 or not w32.ClientToScreen(hwnd, ctypes.byref(pt)):
+        return None
+    return pt.x + w // 2, pt.y + h // 2, w, h
+
+
+def list_windows():
+    """Видимые окна верхнего уровня (без окон самого ReaperSight): список {hwnd, title, exe}."""
+    if not IS_WIN:
+        return []
+    own, found = os.getpid(), []
+
+    def visit(hwnd, _lparam):
+        try:
+            if not w32.IsWindowVisible(hwnd) or w32.GetWindowTextLengthW(hwnd) <= 0:
+                return True
+            if w32.GetWindowLongW(hwnd, -20) & 0x80:   # служебные окна-инструменты
+                return True
+            cloaked = ctypes.c_int(0)
+            if dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4) == 0 and cloaked.value:
+                return True
+            exe, pid = window_exe(hwnd)
+            if pid != own and client_center(hwnd):
+                found.append({"hwnd": hwnd, "title": window_title(hwnd), "exe": exe})
+        except Exception:
+            pass
+        return True
+
+    proc = WNDENUMPROC(visit)
+    w32.EnumWindows(proc, 0)
+    return sorted(found, key=lambda w: w["title"].lower())
+
+
+def find_window(exe, title):
+    """Ищет окно заново (например, игру перезапустили): сначала точное совпадение, затем по программе."""
+    candidates = [w for w in list_windows() if w["exe"] == exe] if exe else list_windows()
+    for w in candidates:
+        if w["title"] == title:
+            return w["hwnd"]
+    return candidates[0]["hwnd"] if candidates and exe else None
 
 
 def key_down(vk):
@@ -641,6 +750,34 @@ class Stepper(tk.Canvas):
         self.create_text(14, 15, text="−", fill=TEXT, font=F(16, True))
         self.create_text(70, 15, text="+", fill=TEXT, font=F(16, True))
         self.create_text(42, 15, text=f"{self.value:+d}" if self.value else "0", fill=TEXT, font=F(13, True))
+
+
+class WinRow(tk.Canvas):
+    """Строка списка окон: заголовок и имя программы."""
+
+    def __init__(self, parent, info, w, h, on_click):
+        super().__init__(parent, width=w, height=h, bg=CARD, highlightthickness=0, bd=0, cursor="hand2")
+        self.hov, self.sel = 0.0, False
+        self.bg_item = round_rect(self, 1, 1, w - 1, h - 1, 10, fill=CARD, outline=CARD)
+        title = info["title"] if len(info["title"]) <= 46 else info["title"][:45] + "…"
+        self.create_text(14, h / 2 - 7, anchor="w", text=title, fill=TEXT, font=F(13, True))
+        self.create_text(14, h / 2 + 10, anchor="w", text=info["exe"] or "—", fill=MUTED, font=F(11))
+        self.bind("<Enter>", lambda e: tween(self, "h", self.hov, 1.0, 120, self._h))
+        self.bind("<Leave>", lambda e: tween(self, "h", self.hov, 0.0, 180, self._h))
+        self.bind("<Button-1>", lambda e: on_click())
+        self.paint()
+
+    def _h(self, v):
+        self.hov = v
+        self.paint()
+
+    def paint(self):
+        self.itemconfigure(self.bg_item, fill=lerp(CARD, CARD_HI, 1.0 if self.sel else self.hov * 0.6),
+                           outline=ACC1 if self.sel else lerp(CARD, BORDER, self.hov))
+
+    def set_selected(self, flag):
+        self.sel = flag
+        self.paint()
 
 
 class Swatch(tk.Canvas):
@@ -1140,7 +1277,9 @@ class Overlay:
             self.win.attributes("-transparentcolor", TRANSPARENT)
         self.canvas = tk.Canvas(self.win, width=SIZE, height=SIZE, bg=TRANSPARENT, highlightthickness=0, bd=0)
         self.canvas.pack()
-        self.dx = self.dy = 0   # ручное смещение в пикселях
+        self.dx = self.dy = 0     # ручное смещение в пикселях
+        self.anchor = None        # центр прицела в координатах экрана; None = центр экрана
+        self.corr = (0, 0)        # измеренная поправка положения окна
         self._placed = None
         self.recenter()
         make_click_through(self.win)
@@ -1150,23 +1289,55 @@ class Overlay:
             return user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
         return self.win.winfo_screenwidth(), self.win.winfo_screenheight()
 
-    def recenter(self):
-        """Ставит окно так, чтобы центр холста точно совпал с центром экрана (с учётом смещения).
-        Реальное положение холста измеряется, поэтому рамки окна и масштабирование не сдвигают прицел."""
+    def target_center(self):
+        if self.anchor:
+            return self.anchor
         sw, sh = self.screen_size()
-        self._placed = (sw, sh, self.dx, self.dy)
-        x, y = (sw - SIZE) // 2 + self.dx, (sh - SIZE) // 2 + self.dy
-        self.win.geometry(f"{SIZE}x{SIZE}+{x}+{y}")
+        return sw // 2, sh // 2
+
+    def recenter(self):
+        """Ставит окно так, чтобы центр холста точно совпал с центром экрана или окна (с учётом смещения).
+        Реальное положение холста измеряется, поэтому рамки окна и масштабирование не сдвигают прицел."""
+        cx, cy = self.target_center()
+        self._placed = (cx, cy, self.dx, self.dy)
+        x, y = cx - SIZE // 2 + self.dx, cy - SIZE // 2 + self.dy
+        self.win.geometry(f"{SIZE}x{SIZE}+{x - self.corr[0]}+{y - self.corr[1]}")
         if IS_WIN:
             try:
                 self.win.update_idletasks()
                 pt = _POINT(0, 0)
                 user32.ClientToScreen(self.canvas.winfo_id(), ctypes.byref(pt))
                 ex, ey = pt.x - x, pt.y - y
-                if ex or ey:   # окно оказалось не там, где просили: компенсируем
-                    self.win.geometry(f"{SIZE}x{SIZE}+{x - ex}+{y - ey}")
+                if ex or ey:   # окно оказалось не там, где просили: запоминаем поправку
+                    self.corr = (self.corr[0] + ex, self.corr[1] + ey)
+                    self.win.geometry(f"{SIZE}x{SIZE}+{x - self.corr[0]}+{y - self.corr[1]}")
             except Exception:
                 pass
+
+    def follow(self, cx, cy):
+        """Быстро переносит прицел в центр окна, за которым он следит."""
+        if self.anchor == (cx, cy):
+            return
+        self.anchor = (cx, cy)
+        self._placed = (cx, cy, self.dx, self.dy)
+        x, y = cx - SIZE // 2 + self.dx, cy - SIZE // 2 + self.dy
+        self.win.geometry(f"+{x - self.corr[0]}+{y - self.corr[1]}")
+
+    def clear_anchor(self):
+        if self.anchor is not None:
+            self.anchor = None
+            self.recenter()
+
+    def set_capture_hidden(self, hidden):
+        """Прицел виден на экране, но не попадает в запись и скриншоты (Windows 10 2004 и новее)."""
+        if not IS_WIN:
+            return False
+        try:
+            self.win.update_idletasks()
+            hwnd = w32.GetAncestor(self.win.winfo_id(), 2) or self.win.winfo_id()
+            return bool(w32.SetWindowDisplayAffinity(hwnd, 0x11 if hidden else 0))
+        except Exception:
+            return False
 
     def draw(self, ch):
         self.canvas.delete("all")
@@ -1175,8 +1346,8 @@ class Overlay:
     def set_visible(self, visible):
         if visible:
             self.win.deiconify()
-            sw, sh = self.screen_size()
-            if (sw, sh, self.dx, self.dy) != self._placed:   # разрешение или смещение изменились
+            cx, cy = self.target_center()
+            if (cx, cy, self.dx, self.dy) != self._placed:   # разрешение, окно или смещение изменились
                 self.recenter()
         else:
             self.win.withdraw()
@@ -1213,6 +1384,9 @@ class App:
         names = [i["name"] for i in self.items]
         self.selected = names.index(self.settings["selected"]) if self.settings["selected"] in names else 0
         self.current = dict(self.items[self.selected])
+        for key, value in (("size", 10), ("gap", 4), ("thickness", 2), ("outline", 0), ("dot", False),
+                           ("color", SWATCHES[0])):   # у PNG-прицелов этих параметров нет, но интерфейсу они нужны
+            self.current.setdefault(key, value)
 
         self.master_on = True
         self.modal_open = False
@@ -1223,6 +1397,8 @@ class App:
         self._after_modal = None
         self.editor = None
         self.key_prev, self.key_buttons, self.tab_key_btns = {}, {}, {}
+        self.target_hwnd, self.target_check, self.capture_toggle = None, 0.0, None
+        self.win_rows = []
         self.binding_action, self.binding_btn = "hold", None
         self._mdy = 0.0
         self.snow = None
@@ -1239,6 +1415,8 @@ class App:
         self.overlay = Overlay(root)
         self.overlay.dx, self.overlay.dy = self.settings["offset"]
         self.overlay.recenter()
+        if self.settings["hide_capture"] and not self.overlay.set_capture_hidden(True):
+            self.settings["hide_capture"] = False
         self.build_ui()
         self.select(self.selected, animate=False)
         self.query.trace_add("write", lambda *a: self.build_rows())
@@ -1615,6 +1793,8 @@ class App:
             self.set_master(not self.master_on)
         elif action == "window":
             self.toggle_window()
+        elif action == "capture":
+            self.set_hide_capture(not self.settings["hide_capture"])
         elif self.modal_open:
             return
         elif action in ("next", "prev"):
@@ -1650,7 +1830,7 @@ class App:
         else:
             hold_vk = self.settings.get("hotkey")
             pressed = bool(self.settings["hold_enabled"] and hold_vk and key_down(hold_vk))
-            want = self.master_on and not pressed
+            want = self.master_on and not pressed and self.window_allows()
             if want != self.overlay_visible:
                 self.overlay.set_visible(want)
                 self.overlay_visible = want
@@ -2154,7 +2334,7 @@ class App:
         try:
             self.root.update()
             x, y = self.root.winfo_rootx(), self.root.winfo_rooty()
-            ox, oy = (self.root.winfo_screenwidth() - SIZE) // 2, (self.root.winfo_screenheight() - SIZE) // 2
+            ox, oy = self.overlay.win.winfo_rootx(), self.overlay.win.winfo_rooty()
             hide = (self.overlay_visible and x < ox + SIZE and ox < x + W and y < oy + SIZE and oy < y + H)
             if hide:   # прицел не должен попасть в размытый снимок
                 self.overlay.set_visible(False)
@@ -2239,10 +2419,11 @@ class App:
         self.label(x0 + 28, y0 + 40, "Настройки", fill=TEXT, font=F(22, True), tags=tg)
         widget(IconButton(cv, "close", 34, self.close_settings, bg=CARD), x0 + CW - 28 - 34, y0 + 22)
         self.tab_btns = {}
-        for i, (key, text) in enumerate((("general", "Общие"), ("keys", "Горячие клавиши"))):
-            b = Button(cv, text, lambda: None, 206, 34, "ghost")
+        for i, (key, text) in enumerate((("general", "Общие"), ("keys", "Горячие клавиши"),
+                                         ("window", "Окно и запись"))):
+            b = Button(cv, text, lambda: None, 136, 34, "ghost")
             b.command = lambda k=key: self.settings_tab(k)
-            widget(b, x0 + 28 + i * 218, y0 + 68)
+            widget(b, x0 + 28 + i * 144, y0 + 68)
             self.tab_btns[key] = b
 
         # --- вкладка «Общие» ---
@@ -2288,6 +2469,35 @@ class App:
             self.tab_key_btns[action] = b
             kw(IconButton(cv, "close", 34, lambda a=action: self.clear_key(a), bg=CARD), x0 + CW - 28 - 34, y)
 
+        # --- вкладка «Окно и запись» ---
+        wt = tg + ("tab_window",)
+
+        def ww(w, x, y):
+            cv.addtag_withtag("tab_window", widget(w, x, y))
+
+        self.label(x0 + 28, y0 + 126, "ПРИВЯЗКА ПРИЦЕЛА", tags=wt)
+        self.mode_btns = {}
+        for i, (mode, text) in enumerate((("screen", "Весь экран"), ("window", "К окну"))):
+            b = Button(cv, text, lambda: None, 206, 34, "ghost")
+            b.command = lambda m=mode: self.set_target_mode(m)
+            ww(b, x0 + 28 + i * 218, y0 + 144)
+            self.mode_btns[mode] = b
+        self.win_info = cv.create_text(x0 + 28, y0 + 197, anchor="w", width=CW - 56 - 140, fill=MUTED, font=F(12),
+                                       tags=wt, text="")
+        ww(Button(cv, "Обновить", self.refresh_windows, 120, 30, "ghost"), x0 + CW - 28 - 120, y0 + 182)
+        self.win_list = ScrollList(cv, 424, 168)
+        ww(self.win_list, x0 + 28, y0 + 224)
+        self.label(x0 + 28, y0 + 422, "Показывать только в активном окне", fill=TEXT, font=F(13), tags=wt)
+        ww(Toggle(cv, self.settings["target"]["active_only"], self.set_active_only), x0 + CW - 28 - 46, y0 + 409)
+        cv.create_line(x0 + 28, y0 + 454, x0 + CW - 28, y0 + 454, fill=BORDER, tags=wt)
+        self.label(x0 + 28, y0 + 482, "Скрывать на записи и скриншотах", fill=TEXT, font=F(13), tags=wt)
+        cv.create_text(x0 + 28, y0 + 498, anchor="nw", width=CW - 56, fill=MUTED, font=F(11), tags=wt,
+                       text="Прицел виден только на экране, а в запись и скриншоты не попадает. "
+                            "Нужна Windows 10 версии 2004 или новее.")
+        self.capture_toggle = Toggle(cv, self.settings["hide_capture"], self.set_hide_capture)
+        ww(self.capture_toggle, x0 + CW - 28 - 46, y0 + 469)
+        self.update_target_ui()
+
         widget(Button(cv, "Закрыть", self.close_settings, CW - 56, 44, "primary"), x0 + 28, y0 + CH - 32 - 44)
         self.settings_tab("general")
 
@@ -2296,6 +2506,9 @@ class App:
             b.set_active(k == key)
         self.cv.itemconfigure("tab_general", state="normal" if key == "general" else "hidden")
         self.cv.itemconfigure("tab_keys", state="normal" if key == "keys" else "hidden")
+        self.cv.itemconfigure("tab_window", state="normal" if key == "window" else "hidden")
+        if key == "window":
+            self.refresh_windows()
 
     def close_settings(self):
         if not self.modal_open or self.modal_closing:
@@ -2353,10 +2566,110 @@ class App:
         except tk.TclError:
             pass
 
+    # ----- привязка к окну и скрытие от записи -----
+    def update_target_ui(self):
+        t = self.settings["target"]
+        for mode, b in self.mode_btns.items():
+            b.set_active(mode == t["mode"])
+        if t["mode"] == "screen":
+            text = "Прицел в центре экрана"
+        elif t["exe"]:
+            text = f"Окно: {t['title'] or t['exe']} ({t['exe']})"
+        else:
+            text = "Выбери окно в списке ниже"
+        self.cv.itemconfigure(self.win_info, text=text)
+
+    def refresh_windows(self):
+        if not IS_WIN:
+            self.toast("Привязка к окну работает только в Windows")
+            return
+        inner, t = self.win_list.inner, self.settings["target"]
+        for w in inner.winfo_children():
+            w.destroy()
+        self.win_rows = []
+        for info in list_windows():
+            row = WinRow(inner, info, 404, 44, lambda i=info: self.pick_window(i))
+            row.pack(pady=2)
+            row.set_selected(bool(t["exe"]) and info["exe"] == t["exe"] and info["title"] == t["title"])
+            self.win_rows.append((row, info))
+
+    def pick_window(self, info):
+        t = self.settings["target"]
+        t["mode"], t["title"], t["exe"] = "window", info["title"], info["exe"]
+        self.target_hwnd = info["hwnd"]
+        save_settings(self.settings)
+        for row, i in self.win_rows:
+            row.set_selected(i["hwnd"] == info["hwnd"])
+        self.update_target_ui()
+
+    def set_target_mode(self, mode):
+        self.settings["target"]["mode"] = mode
+        save_settings(self.settings)
+        self.update_target_ui()
+        if mode == "window" and not self.settings["target"]["exe"]:
+            self.toast("Выбери окно в списке")
+
+    def set_active_only(self, value):
+        self.settings["target"]["active_only"] = bool(value)
+        save_settings(self.settings)
+
+    def window_allows(self):
+        """True, если прицел можно показывать. Заодно переносит его в центр выбранного окна."""
+        t = self.settings["target"]
+        if not IS_WIN or t["mode"] != "window" or not t["exe"]:
+            self.overlay.clear_anchor()   # прицел снова по центру экрана
+            return True
+        hwnd = self.target_hwnd
+        if not hwnd or not w32.IsWindow(hwnd):
+            self.target_hwnd = hwnd = None
+            now = time.time()
+            if now - self.target_check > 1.0:   # окна нет (например, перезапуск игры): ищем раз в секунду
+                self.target_check = now
+                self.target_hwnd = hwnd = find_window(t["exe"], t["title"])
+            if not hwnd:
+                return False
+        if w32.IsIconic(hwnd):
+            return False
+        info = client_center(hwnd)
+        if info is None:
+            return False
+        if t["active_only"]:
+            fg = w32.GetForegroundWindow()
+            front = (w32.GetAncestor(fg, 2) or fg) if fg else None
+            own = w32.GetAncestor(self.root.winfo_id(), 2)
+            if front not in (hwnd, own):   # в окне ReaperSight прицел тоже виден, чтобы его настраивать
+                return False
+        self.overlay.follow(info[0], info[1])
+        return True
+
+    def set_hide_capture(self, value):
+        value = bool(value)
+        if value and not capture_exclusion_supported():
+            self.toast("Нужна Windows 10 версии 2004 или новее")
+            value = False
+        elif value and not self.overlay.set_capture_hidden(True):
+            self.toast("Не удалось включить скрытие от записи")
+            value = False
+        elif not value:
+            self.overlay.set_capture_hidden(False)
+        self.settings["hide_capture"] = value
+        save_settings(self.settings)
+        toggle = getattr(self, "capture_toggle", None)
+        if toggle is not None:
+            try:
+                toggle.value = value
+                toggle._set(1.0 if value else 0.0)
+            except tk.TclError:
+                pass
+        if value:
+            self.toast("Прицел не попадает в запись и скриншоты")
+
     def set_offset(self, axis, value):
         self.settings["offset"][axis] = value
         self.overlay.dx, self.overlay.dy = self.settings["offset"]
         self.overlay.recenter()
+        if self.settings["hide_capture"] and not self.overlay.set_capture_hidden(True):
+            self.settings["hide_capture"] = False
         save_settings(self.settings)
 
     def open_data_folder(self):
