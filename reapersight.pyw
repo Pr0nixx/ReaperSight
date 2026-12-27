@@ -4,6 +4,7 @@ ReaperSight: прицел-оверлей для любых шутеров. Вс�
 Запуск: двойной щелчок по reapersight.pyw (откроется без консоли)
 """
 import base64
+import colorsys
 import io
 import json
 import math
@@ -61,15 +62,16 @@ TEXT, MUTED = "#eef0f8", "#8088a6"
 ACC1, ACC2 = "#7c5cff", "#38bdf8"
 TRACK = "#2a2f47"
 PREV1, PREV2 = "#0c101c", "#1a2140"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.3.0"
+ON_ACC = "#ffffff"   # цвет текста на градиентных кнопках
 
-THEME_KEYS = ("BG_TOP", "BG_BOT", "CARD", "CARD_HI", "BORDER", "TEXT", "MUTED", "ACC1", "ACC2", "TRACK", "PREV1", "PREV2")
+THEME_KEYS = ("BG_TOP", "BG_BOT", "CARD", "CARD_HI", "BORDER", "TEXT", "MUTED", "ACC1", "ACC2", "TRACK", "PREV1", "PREV2", "ON_ACC")
 THEMES = {
     "default": {k: globals()[k] for k in THEME_KEYS},
     # рождественская тема: хвойный зелёный, бордовый, красно-зелёный градиент
     "xmas": {"BG_TOP": "#07170f", "BG_BOT": "#1d0a10", "CARD": "#12261c", "CARD_HI": "#1c3a2a",
              "BORDER": "#2f5a43", "TEXT": "#f7f3e8", "MUTED": "#9db9a8", "ACC1": "#e63946",
-             "ACC2": "#2ecc71", "TRACK": "#2a4a38", "PREV1": "#06120c", "PREV2": "#15321f"},
+             "ACC2": "#2ecc71", "ON_ACC": "#ffffff", "TRACK": "#2a4a38", "PREV1": "#06120c", "PREV2": "#15321f"},
 }
 
 
@@ -223,6 +225,34 @@ def tween(w, key, a, b, ms, cb, easing=ease_out):
             pass   # виджет уже уничтожен
 
     step()
+
+
+DEFAULT_CUSTOM = ["#ff3b6b", "#38bdf8"]
+
+
+def luminance(c):
+    r, g, b = hex2rgb(c)
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+def is_color(c):
+    return isinstance(c, str) and len(c) == 7 and c[0] == "#" and all(ch in "0123456789abcdefABCDEF" for ch in c[1:])
+
+
+def build_custom_theme(c1, c2):
+    """Полная палитра интерфейса из двух выбранных цветов."""
+    def visible(c):   # слишком тёмный акцент не виден на тёмном фоне
+        while luminance(c) < 75:
+            c = lerp(c, "#ffffff", 0.15)
+        return c
+    a, b = visible(c1), visible(c2)
+    mid = lerp(a, b, 0.5)
+    border = lerp("#282c3e", mid, 0.28)
+    return {"BG_TOP": lerp("#090a10", a, 0.22), "BG_BOT": lerp("#090a10", b, 0.26),
+            "CARD": lerp("#14161f", mid, 0.09), "CARD_HI": lerp("#1c1f2c", mid, 0.15), "BORDER": border,
+            "TEXT": "#f2f3f9", "MUTED": lerp("#8a90a8", mid, 0.18), "ACC1": a, "ACC2": b, "TRACK": border,
+            "PREV1": lerp("#0a0c14", a, 0.10), "PREV2": lerp("#12151f", b, 0.24),
+            "ON_ACC": "#0b0d14" if (luminance(a) + luminance(b)) / 2 > 160 else "#ffffff"}
 
 
 def round_rect(cv, x1, y1, x2, y2, r, **kw):
@@ -603,7 +633,7 @@ class Button(tk.Canvas):
             self.frames = gradient_frames(w, h)
             self.img = self.create_image(0, 0, anchor="nw", image=self.frames[0])
             corner_masks(self, w, h, r, bg)
-            fg = "#ffffff"
+            fg = ON_ACC
         else:
             self.shape = round_rect(self, 1, 1, w - 1, h - 1, r, fill=CARD_HI, outline=BORDER)
             fg = TEXT
@@ -619,7 +649,7 @@ class Button(tk.Canvas):
         elif self.active:
             self.itemconfigure(self.shape, fill=lerp(CARD_HI, ACC1, 0.28 + 0.1 * v), outline=ACC1)
         else:
-            self.itemconfigure(self.shape, fill=lerp(CARD_HI, "#2c3254", v), outline=lerp(BORDER, ACC1, v * 0.9))
+            self.itemconfigure(self.shape, fill=lerp(CARD_HI, ACC1, 0.14 * v), outline=lerp(BORDER, ACC1, v * 0.9))
 
     def set_active(self, flag):
         self.active = flag
@@ -778,6 +808,63 @@ class WinRow(tk.Canvas):
     def set_selected(self, flag):
         self.sel = flag
         self.paint()
+
+
+class ColorGrid(tk.Canvas):
+    """Палитра: 12 оттенков в пяти вариантах яркости и ряд серых."""
+    COLS, CW_, RH = 12, 424 / 12, 30
+
+    def __init__(self, parent, command, bg=None):
+        bg = bg or CARD
+        super().__init__(parent, width=424, height=180, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
+        self.command, self.selected, self.hover = command, None, None
+        shades = ((0.35, 1.0), (0.60, 1.0), (0.85, 1.0), (0.90, 0.80), (0.90, 0.58))
+        self.colors = []
+        for sat, val in shades:
+            row = []
+            for i in range(self.COLS):
+                r, g, b = colorsys.hsv_to_rgb(i / self.COLS, sat, val)
+                row.append("#%02x%02x%02x" % (round(r * 255), round(g * 255), round(b * 255)))
+            self.colors.append(row)
+        grays = [round(255 - i * 225 / (self.COLS - 1)) for i in range(self.COLS)]
+        self.colors.append(["#%02x%02x%02x" % (v, v, v) for v in grays])
+        self.bind("<Button-1>", self._click)
+        self.bind("<Motion>", self._move)
+        self.bind("<Leave>", lambda e: self._set_hover(None))
+        self.draw()
+
+    def cell(self, e):
+        c, r = int(e.x // self.CW_), int(e.y // self.RH)
+        return (r, c) if 0 <= r < len(self.colors) and 0 <= c < self.COLS else None
+
+    def _click(self, e):
+        pos = self.cell(e)
+        if pos:
+            self.command(self.colors[pos[0]][pos[1]])
+
+    def _move(self, e):
+        self._set_hover(self.cell(e))
+
+    def _set_hover(self, pos):
+        if pos != self.hover:
+            self.hover = pos
+            self.draw()
+
+    def set_selected(self, color):
+        self.selected = color.lower()
+        self.draw()
+
+    def draw(self):
+        self.delete("all")
+        for r, row in enumerate(self.colors):
+            for c, col in enumerate(row):
+                x, y = c * self.CW_ + 2, r * self.RH + 2
+                grow = 2 if self.hover == (r, c) else 0
+                round_rect(self, x - grow, y - grow, x + self.CW_ - 4 + grow, y + self.RH - 4 + grow, 9,
+                           fill=col, outline="")
+                if col == self.selected:
+                    round_rect(self, x - 2, y - 2, x + self.CW_ - 2, y + self.RH - 2, 10, fill="", outline=TEXT,
+                               width=2)
 
 
 class Swatch(tk.Canvas):
@@ -1374,9 +1461,15 @@ class App:
 
         self.screen_h = root.winfo_screenheight()
         self.settings = load_settings()
-        self.xmas = bool(self.settings.get("xmas"))
-        if self.xmas:
-            self.set_palette(True)
+        theme = self.settings.get("theme") or ("xmas" if self.settings.get("xmas") else "default")
+        self.theme = theme if theme in ("default", "xmas", "custom") else "default"
+        custom = self.settings.get("custom_colors")
+        if not (isinstance(custom, list) and len(custom) == 2 and all(is_color(c) for c in custom)):
+            custom = list(DEFAULT_CUSTOM)
+        self.settings["custom_colors"] = [c.lower() for c in custom]
+        self.xmas = self.theme == "xmas"
+        self.settings_page = "general"
+        self.set_palette()
         self.apply_window_icon()
         self.user = load_user_items()
         self.items = []
@@ -2276,8 +2369,11 @@ class App:
         except tk.TclError:
             pass
 
-    def set_palette(self, xmas):
-        globals().update(THEMES["xmas" if xmas else "default"])
+    def set_palette(self):
+        if self.theme == "custom":
+            globals().update(build_custom_theme(*self.settings["custom_colors"]))
+        else:
+            globals().update(THEMES[self.theme])
         self.root.configure(bg=BG_BOT)
 
     def start_snow(self):
@@ -2403,6 +2499,8 @@ class App:
         builder(x0, y0, tg, widget)
 
     def open_settings(self, animate=True):
+        if animate:
+            self.settings_page = "general"
         self.open_modal(self.build_settings, 480, 652, animate)
 
     def build_settings(self, x0, y0, tg, widget):
@@ -2419,11 +2517,11 @@ class App:
         self.label(x0 + 28, y0 + 40, "Настройки", fill=TEXT, font=F(22, True), tags=tg)
         widget(IconButton(cv, "close", 34, self.close_settings, bg=CARD), x0 + CW - 28 - 34, y0 + 22)
         self.tab_btns = {}
-        for i, (key, text) in enumerate((("general", "Общие"), ("keys", "Горячие клавиши"),
-                                         ("window", "Окно и запись"))):
-            b = Button(cv, text, lambda: None, 136, 34, "ghost")
+        for i, (key, text) in enumerate((("general", "Общие"), ("keys", "Клавиши"), ("window", "Экран"),
+                                         ("theme", "Темы"))):
+            b = Button(cv, text, lambda: None, 100, 34, "ghost")
             b.command = lambda k=key: self.settings_tab(k)
-            widget(b, x0 + 28 + i * 144, y0 + 68)
+            widget(b, x0 + 28 + i * 108, y0 + 68)
             self.tab_btns[key] = b
 
         # --- вкладка «Общие» ---
@@ -2449,12 +2547,6 @@ class App:
             self.label(bx, y0 + 458, name, fill=MUTED, font=F(12, True), tags=gt)
             gw(Stepper(cv, self.settings["offset"][axis], -20, 20, lambda v, a=axis: self.set_offset(a, v)),
                bx + 14, y0 + 443)
-        cv.create_line(x0 + 28, y0 + 490, x0 + CW - 28, y0 + 490, fill=BORDER, tags=gt)
-        cv.create_text(x0 + 28, y0 + 524, anchor="w", text="Christmas mode", fill=TEXT, font=F(15, True), tags=gt)
-        cv.create_text(x0 + 28, y0 + 547, anchor="w", text="Снегопад и праздничные цвета", fill=MUTED,
-                       font=F(12), tags=gt)
-        gw(Toggle(cv, self.xmas, self.switch_xmas), x0 + CW - 28 - 46, y0 + 511)
-
         # --- вкладка «Горячие клавиши» ---
         cv.create_text(x0 + 28, y0 + 122, anchor="nw", width=CW - 56, fill=MUTED, font=F(12), tags=kt,
                        text="Нажми на кнопку справа, затем на нужную клавишу или кнопку мыши. "
@@ -2499,14 +2591,45 @@ class App:
         self.update_target_ui()
 
         widget(Button(cv, "Закрыть", self.close_settings, CW - 56, 44, "primary"), x0 + 28, y0 + CH - 32 - 44)
-        self.settings_tab("general")
+        # --- вкладка «Темы» ---
+        tt = tg + ("tab_theme",)
+
+        def tw(w, x, y):
+            cv.addtag_withtag("tab_theme", widget(w, x, y))
+
+        self.label(x0 + 28, y0 + 126, "ТЕМА", tags=tt)
+        for i, (name, text) in enumerate((("default", "Стандартная"), ("xmas", "Christmas mode"),
+                                          ("custom", "Своя"))):
+            b = Button(cv, text, lambda: None, 136, 34, "ghost")
+            b.command = lambda n=name: self.set_theme(n)
+            b.set_active(name == self.theme)
+            tw(b, x0 + 28 + i * 144, y0 + 142)
+        self.label(x0 + 28, y0 + 198, "ЦВЕТА ГРАДИЕНТА", tags=tt)
+        self.draft = list(self.settings["custom_colors"])
+        self.slot = 0
+        self.slot_btns = []
+        for i in range(2):
+            c = tk.Canvas(cv, width=206, height=40, bg=CARD, highlightthickness=0, bd=0, cursor="hand2")
+            c.bind("<Button-1>", lambda e, n=i: self.pick_slot(n))
+            tw(c, x0 + 28 + i * 218, y0 + 212)
+            self.slot_btns.append(c)
+        self.color_grid = ColorGrid(cv, self.choose_color)
+        tw(self.color_grid, x0 + 28, y0 + 264)
+        self.theme_preview = tk.Canvas(cv, width=424, height=40, bg=CARD, highlightthickness=0, bd=0)
+        tw(self.theme_preview, x0 + 28, y0 + 456)
+        tw(Button(cv, "Другой цвет…", self.choose_any_color, 206, 40, "ghost"), x0 + 28, y0 + 510)
+        tw(Button(cv, "Применить", lambda: self.set_theme("custom"), 206, 40, "primary"), x0 + 246, y0 + 510)
+        self.update_theme_ui()
+        self.settings_tab(self.settings_page)
 
     def settings_tab(self, key):
+        self.settings_page = key
         for k, b in self.tab_btns.items():
             b.set_active(k == key)
         self.cv.itemconfigure("tab_general", state="normal" if key == "general" else "hidden")
         self.cv.itemconfigure("tab_keys", state="normal" if key == "keys" else "hidden")
         self.cv.itemconfigure("tab_window", state="normal" if key == "window" else "hidden")
+        self.cv.itemconfigure("tab_theme", state="normal" if key == "theme" else "hidden")
         if key == "window":
             self.refresh_windows()
 
@@ -2676,14 +2799,49 @@ class App:
         if IS_WIN:
             os.startfile(DATA_DIR)   # noqa: S606
 
-    def switch_xmas(self, value):
-        self.xmas = bool(value)
-        self.settings["xmas"] = self.xmas
+    # ----- темы -----
+    def set_theme(self, name):
+        colors = list(self.draft) if name == "custom" else self.settings["custom_colors"]
+        if name == self.theme and colors == self.settings["custom_colors"]:
+            return
+        self.theme, self.xmas = name, name == "xmas"
+        self.settings.update(theme=name, xmas=self.xmas, custom_colors=colors)
+        self.settings_page = "theme"
         save_settings(self.settings)
-        self.root.after(320, self._reapply_theme)   # даём ползунку доехать
+        self.root.after(80, self._reapply_theme)
+
+    def pick_slot(self, n):
+        self.slot = n
+        self.update_theme_ui()
+
+    def choose_color(self, color):
+        self.draft[self.slot] = color.lower()
+        self.slot = 1 - self.slot   # следующий клик выбирает второй цвет
+        self.update_theme_ui()
+
+    def choose_any_color(self):
+        _rgb, color = colorchooser.askcolor(color=self.draft[self.slot], parent=self.root)
+        if color:
+            self.choose_color(color)
+
+    def update_theme_ui(self):
+        for i, c in enumerate(self.slot_btns):
+            c.delete("all")
+            round_rect(c, 1, 1, 205, 39, 11, fill=CARD_HI, outline=ACC1 if i == self.slot else BORDER,
+                       width=2 if i == self.slot else 1)
+            round_rect(c, 9, 8, 33, 32, 8, fill=self.draft[i], outline="")
+            c.create_text(44, 20, anchor="w", text=f"Цвет {i + 1}", fill=TEXT, font=F(13, True))
+            c.create_text(194, 20, anchor="e", text=self.draft[i].upper(), fill=MUTED, font=F(11))
+        self.color_grid.set_selected(self.draft[self.slot])
+        pv = self.theme_preview
+        pv.delete("all")
+        rounded_gradient(pv, 0, 0, 424, 40, 12, self.draft[0], self.draft[1], "g")
+        dark = (luminance(self.draft[0]) + luminance(self.draft[1])) / 2 > 160
+        pv.create_text(212, 20, text="Так будет выглядеть градиент", fill="#0b0d14" if dark else "#ffffff",
+                       font=F(13, True))
 
     def _reapply_theme(self):
-        self.set_palette(self.xmas)
+        self.set_palette()
         self.apply_window_icon()
         self.modal_open = self.modal_closing = False
         self.blur_frames, self.modal_widgets = None, []
