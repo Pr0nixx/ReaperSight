@@ -109,7 +109,8 @@ PRESETS = [
     preset("X-прицел", "Диагонали", "x", 6, 2, 1, "#ff8800"),
 ]
 DEFAULT_SETTINGS = {"hotkey": 0x02, "hold_enabled": True, "selected": "Классический крест", "tray_hint_shown": False, "xmas": False, "tweaks": {}, "keys": {}, "order": [], "offset": [0, 0],
-                    "target": {"mode": "screen", "title": "", "exe": "", "active_only": True}, "hide_capture": False}   # 0x02 = ПКМ
+                    "target": {"mode": "screen", "title": "", "exe": "", "active_only": True}, "hide_capture": False,
+                    "start_in_tray": False, "glass": True}   # 0x02 = ПКМ
 
 
 HOTKEY_ACTIONS = (   # (идентификатор, название); "hold" хранится в settings["hotkey"], остальные в settings["keys"]
@@ -149,13 +150,16 @@ def load_settings():
             "active_only": bool(tgt.get("active_only", True))} if isinstance(tgt, dict) else \
             {"mode": "screen", "title": "", "exe": "", "active_only": True}
         merged["hide_capture"] = bool(merged.get("hide_capture"))
+        merged["start_in_tray"] = bool(merged.get("start_in_tray"))
+        merged["glass"] = bool(merged.get("glass", True))
         off = merged.get("offset")
         merged["offset"] = [max(-20, min(20, int(v))) for v in off[:2]] \
             if isinstance(off, list) and len(off) == 2 and all(isinstance(v, (int, float)) for v in off) else [0, 0]
         return merged
     except (OSError, json.JSONDecodeError, AttributeError):
         return {**DEFAULT_SETTINGS, "tweaks": {}, "keys": {}, "order": [], "offset": [0, 0],
-                "target": {"mode": "screen", "title": "", "exe": "", "active_only": True}, "hide_capture": False}
+                "target": {"mode": "screen", "title": "", "exe": "", "active_only": True}, "hide_capture": False,
+                "start_in_tray": False, "glass": True}
 
 
 def save_settings(s):
@@ -305,6 +309,10 @@ if IS_WIN:
         (dwm.DwmGetWindowAttribute, [_H, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD], ctypes.c_long),
     ):
         _f.argtypes, _f.restype = _a, _r
+
+
+def glass_supported():
+    return IS_WIN and BLUR_OK
 
 
 def capture_exclusion_supported():
@@ -1470,6 +1478,10 @@ class App:
         self.xmas = self.theme == "xmas"
         self.settings_page = "general"
         self.set_palette()
+        self.glass_ok = glass_supported()
+        self.wallpaper_raw = self.glass_photo = self.bg_image_id = None
+        self._glass_job, self._glass_last_pos = None, None
+        self.glass_active = False
         self.apply_window_icon()
         self.user = load_user_items()
         self.items = []
@@ -1506,6 +1518,9 @@ class App:
         self.row_widgets = {}
 
         self.overlay = Overlay(root)
+        if self.settings["glass"] and self.glass_ok:
+            self.capture_wallpaper()
+            self.glass_active = self.wallpaper_raw is not None
         self.overlay.dx, self.overlay.dy = self.settings["offset"]
         self.overlay.recenter()
         if self.settings["hide_capture"] and not self.overlay.set_capture_hidden(True):
@@ -1516,10 +1531,15 @@ class App:
         self.poll()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.bind("<Escape>", lambda e: self.close_settings())
+        root.bind("<Configure>", self._on_root_configure, add="+")
         dark_title_bar(root)
         if self.xmas:
             root.after(450, self.start_snow)
-        tween(root, "fade", 0.0, 1.0, 380, lambda v: root.attributes("-alpha", v))
+        if self.settings["start_in_tray"] and TRAY_OK:
+            root.attributes("-alpha", 1.0)
+            root.after(1, self.hide_to_tray)
+        else:
+            tween(root, "fade", 0.0, 1.0, 380, lambda v: root.attributes("-alpha", v))
 
     # ----- данные -----
     def rebuild_items(self):
@@ -1538,20 +1558,130 @@ class App:
         self.items.sort(key=lambda it: rank.get(it["name"], len(rank)))   # неизвестные имена остаются в конце
 
     # ----- интерфейс -----
+    def capture_wallpaper(self):
+        """Снимок того, что видно позади окна ReaperSight, размытый — основа эффекта стекла.
+        Требует Windows 10/11 и Pillow; на короткое время делает окно прозрачным, поэтому не вызывается часто."""
+        if not self.glass_ok:
+            return False
+        try:
+            prev_alpha = float(self.root.attributes("-alpha"))
+        except tk.TclError:
+            prev_alpha = 1.0
+        try:
+            self.root.attributes("-alpha", 0.0)
+            self.root.update()
+            x, y = self.root.winfo_rootx(), self.root.winfo_rooty()
+            ox, oy = self.overlay.win.winfo_rootx(), self.overlay.win.winfo_rooty()
+            hide = (self.overlay_visible and x < ox + SIZE and ox < x + W and y < oy + SIZE and oy < y + H)
+            if hide:
+                self.overlay.set_visible(False)
+                self.root.update()
+            try:
+                shot = ImageGrab.grab(bbox=(x, y, x + W, y + H), include_layered_windows=True, all_screens=True)
+            finally:
+                if hide:
+                    self.overlay.set_visible(True)
+            shot = shot.convert("RGB")
+            if shot.size != (W, H):
+                shot = shot.resize((W, H))
+            self.wallpaper_raw = shot.filter(ImageFilter.GaussianBlur(22))
+            return True
+        except Exception:
+            self.wallpaper_raw = None
+            return False
+        finally:
+            try:
+                self.root.attributes("-alpha", prev_alpha)
+            except tk.TclError:
+                pass
+
+    @staticmethod
+    def gradient_image(w, h, c1, c2):
+        col = _PILImage.new("RGB", (1, h))
+        put = col.putpixel
+        for y in range(h):
+            put((0, y), hex2rgb(lerp(c1, c2, y / max(1, h - 1))))
+        return col.resize((w, h))
+
+    def draw_background(self):
+        cv = self.cv
+        self.bg_image_id = None
+        if self.glass_active and self.wallpaper_raw is not None:
+            tint = self.gradient_image(W, H, BG_TOP, BG_BOT)
+            blended = _PILImage.blend(self.wallpaper_raw, tint, 0.58)
+            self.glass_photo = ImageTk.PhotoImage(blended)
+            self.bg_image_id = cv.create_image(0, 0, anchor="nw", image=self.glass_photo, tags="bgimg")
+        else:
+            for y in range(H):
+                cv.create_line(0, y, W, y, fill=self.bg_at(y))
+
+    def _on_root_configure(self, event):
+        if event.widget is not self.root or not self.glass_active or self.modal_open:
+            return
+        pos = (self.root.winfo_rootx(), self.root.winfo_rooty())
+        if pos == self._glass_last_pos:
+            return
+        self._glass_last_pos = pos
+        if self._glass_job:
+            self.root.after_cancel(self._glass_job)
+        self._glass_job = self.root.after(400, self._refresh_glass)
+
+    def _refresh_glass(self):
+        self._glass_job = None
+        if not self.glass_active or self.modal_open or self.bg_image_id is None:
+            return
+        if self.capture_wallpaper():
+            tint = self.gradient_image(W, H, BG_TOP, BG_BOT)
+            blended = _PILImage.blend(self.wallpaper_raw, tint, 0.58)
+            self.glass_photo = ImageTk.PhotoImage(blended)
+            try:
+                self.cv.itemconfigure(self.bg_image_id, image=self.glass_photo)
+            except tk.TclError:
+                pass
+
+    def set_glass(self, value):
+        value = bool(value)
+        if value and not self.glass_ok:
+            self.toast("Нужны Windows 10/11 и Pillow (в установленной версии уже есть)")
+            try:
+                self.glass_toggle.value, self.glass_toggle.pos = False, 0.0
+                self.glass_toggle.draw()
+            except (tk.TclError, AttributeError):
+                pass
+            return
+        self.settings["glass"] = value
+        save_settings(self.settings)
+        if value and self.wallpaper_raw is None:
+            self.capture_wallpaper()
+        self.glass_active = value and self.wallpaper_raw is not None
+        self.settings_page = "theme"
+        self._reapply_theme()
+
     def bg_at(self, y):
         return lerp(BG_TOP, BG_BOT, y / H)
 
     def card(self, x1, y1, x2, y2, r=18, tag=None):
         cv = self.cv
         kw = {"tags": tag} if tag else {}
-        base = self.bg_at((y1 + y2) / 2)
-        for i in range(10, 0, -1):
-            sp = i * 1.3
-            round_rect(cv, x1 - sp, y1 - sp + 5, x2 + sp, y2 + sp + 5, r + sp,
-                       fill=lerp(base, "#000000", 0.035 * (11 - i)), outline="", **kw)
+        if self.glass_active:
+            for sp, st in ((7, "gray12"), (4, "gray25"), (2, "gray50")):
+                round_rect(cv, x1 - sp, y1 - sp + 4, x2 + sp, y2 + sp + 4, r + sp, fill="#000000",
+                           outline="", stipple=st, **kw)
+        else:
+            base = self.bg_at((y1 + y2) / 2)
+            for i in range(10, 0, -1):
+                sp = i * 1.3
+                round_rect(cv, x1 - sp, y1 - sp + 5, x2 + sp, y2 + sp + 5, r + sp,
+                           fill=lerp(base, "#000000", 0.035 * (11 - i)), outline="", **kw)
         if self.xmas:   # сугроб рисуется ПОД карточкой: виден только верх, как будто снег лежит на краю
             self.snow_cap(x1, y1, x2, r, kw)
-        round_rect(cv, x1, y1, x2, y2, r, fill=CARD, outline=BORDER, **kw)
+        if self.glass_active:
+            round_rect(cv, x1, y1, x2, y2, r, fill=lerp(CARD, "#ffffff", 0.05),
+                       outline=lerp(BORDER, "#ffffff", 0.22), stipple="gray50", **kw)
+            cv.create_line(x1 + r * 0.6, y1 + 1.5, x2 - r * 0.6, y1 + 1.5, fill="#ffffff",
+                           stipple="gray75", **kw)
+        else:
+            round_rect(cv, x1, y1, x2, y2, r, fill=CARD, outline=BORDER, **kw)
 
     def snow_cap(self, x1, y1, x2, r, kw):
         """Сугробы вдоль верхнего края карточки (новогодний режим)."""
@@ -1578,8 +1708,7 @@ class App:
     def build_ui(self):
         cv = self.cv = tk.Canvas(self.root, width=W, height=H, highlightthickness=0, bd=0, bg=BG_BOT)
         cv.pack()
-        for y in range(H):
-            cv.create_line(0, y, W, y, fill=self.bg_at(y))
+        self.draw_background()
 
         # шапка
         try:
@@ -2501,11 +2630,11 @@ class App:
     def open_settings(self, animate=True):
         if animate:
             self.settings_page = "general"
-        self.open_modal(self.build_settings, 480, 652, animate)
+        self.open_modal(self.build_settings, 480, 748, animate)
 
     def build_settings(self, x0, y0, tg, widget):
         cv = self.cv
-        CW, CH = 480, 652
+        CW, CH = 480, 748
         gt, kt = tg + ("tab_general",), tg + ("tab_keys",)
 
         def gw(w, x, y):
@@ -2540,13 +2669,22 @@ class App:
         cv.create_text(x0 + 28, y0 + 372, anchor="nw", width=CW - 56, fill=MUTED, font=F(12), tags=gt,
                        text="Для работы поверх игры включи в ней режим «Окно без рамки». "
                             "Некоторые античиты могут запрещать оверлеи, учитывай правила игры.")
-        cv.create_line(x0 + 28, y0 + 426, x0 + CW - 28, y0 + 426, fill=BORDER, tags=gt)
-        self.label(x0 + 28, y0 + 458, "Смещение прицела, px", fill=TEXT, font=F(13), tags=gt)
+        cv.create_line(x0 + 28, y0 + 394, x0 + CW - 28, y0 + 394, fill=BORDER, tags=gt)
+        self.label(x0 + 28, y0 + 422, "Запускать свёрнутым в трей", fill=TEXT, font=F(13), tags=gt)
+        cv.create_text(x0 + 28, y0 + 445, anchor="w", text="При выключении окно открывается как обычно",
+                       fill=MUTED, font=F(12), tags=gt)
+        start_tray_toggle = Toggle(cv, self.settings["start_in_tray"], self.set_start_in_tray)
+        if not TRAY_OK:
+            start_tray_toggle.itemconfigure("all", state="disabled")
+        gw(start_tray_toggle, x0 + CW - 28 - 46, y0 + 409)
+
+        cv.create_line(x0 + 28, y0 + 458, x0 + CW - 28, y0 + 458, fill=BORDER, tags=gt)
+        self.label(x0 + 28, y0 + 490, "Смещение прицела, px", fill=TEXT, font=F(13), tags=gt)
         for i, (axis, name) in enumerate(((0, "X"), (1, "Y"))):
             bx = x0 + 252 + i * 100
-            self.label(bx, y0 + 458, name, fill=MUTED, font=F(12, True), tags=gt)
+            self.label(bx, y0 + 490, name, fill=MUTED, font=F(12, True), tags=gt)
             gw(Stepper(cv, self.settings["offset"][axis], -20, 20, lambda v, a=axis: self.set_offset(a, v)),
-               bx + 14, y0 + 443)
+               bx + 14, y0 + 475)
         # --- вкладка «Горячие клавиши» ---
         cv.create_text(x0 + 28, y0 + 122, anchor="nw", width=CW - 56, fill=MUTED, font=F(12), tags=kt,
                        text="Нажми на кнопку справа, затем на нужную клавишу или кнопку мыши. "
@@ -2597,13 +2735,22 @@ class App:
         def tw(w, x, y):
             cv.addtag_withtag("tab_theme", widget(w, x, y))
 
-        self.label(x0 + 28, y0 + 126, "ТЕМА", tags=tt)
+        self.label(x0 + 28, y0 + 126, "ОФОРМЛЕНИЕ", tags=tt)
+        self.label(x0 + 28, y0 + 150, "Прозрачный интерфейс (стекло)", fill=TEXT, font=F(13), tags=tt)
+        cv.create_text(x0 + 28, y0 + 172, anchor="nw", width=284, fill=MUTED, font=F(11), tags=tt,
+                       text="Карточки становятся полупрозрачными поверх размытого фона рабочего стола.")
+        self.glass_toggle = Toggle(cv, self.glass_active, self.set_glass)
+        tw(self.glass_toggle, x0 + CW - 28 - 46, y0 + 137)
+        cv.create_line(x0 + 28, y0 + 206, x0 + CW - 28, y0 + 206, fill=BORDER, tags=tt)
+
+        self.label(x0 + 28, y0 + 222, "ТЕМА", tags=tt)
         for i, (name, text) in enumerate((("default", "Стандартная"), ("xmas", "Christmas mode"),
                                           ("custom", "Своя"))):
             b = Button(cv, text, lambda: None, 136, 34, "ghost")
             b.command = lambda n=name: self.set_theme(n)
             b.set_active(name == self.theme)
-            tw(b, x0 + 28 + i * 144, y0 + 142)
+            tw(b, x0 + 28 + i * 144, y0 + 238)
+        self.label(x0 + 28, y0 + 294, "ЦВЕТА ГРАДИЕНТА", tags=tt)
         self.label(x0 + 28, y0 + 198, "ЦВЕТА ГРАДИЕНТА", tags=tt)
         self.draft = list(self.settings["custom_colors"])
         self.slot = 0
@@ -2611,14 +2758,14 @@ class App:
         for i in range(2):
             c = tk.Canvas(cv, width=206, height=40, bg=CARD, highlightthickness=0, bd=0, cursor="hand2")
             c.bind("<Button-1>", lambda e, n=i: self.pick_slot(n))
-            tw(c, x0 + 28 + i * 218, y0 + 212)
+            tw(c, x0 + 28 + i * 218, y0 + 308)
             self.slot_btns.append(c)
         self.color_grid = ColorGrid(cv, self.choose_color)
-        tw(self.color_grid, x0 + 28, y0 + 264)
+        tw(self.color_grid, x0 + 28, y0 + 360)
         self.theme_preview = tk.Canvas(cv, width=424, height=40, bg=CARD, highlightthickness=0, bd=0)
-        tw(self.theme_preview, x0 + 28, y0 + 456)
-        tw(Button(cv, "Другой цвет…", self.choose_any_color, 206, 40, "ghost"), x0 + 28, y0 + 510)
-        tw(Button(cv, "Применить", lambda: self.set_theme("custom"), 206, 40, "primary"), x0 + 246, y0 + 510)
+        tw(self.theme_preview, x0 + 28, y0 + 552)
+        tw(Button(cv, "Другой цвет…", self.choose_any_color, 206, 40, "ghost"), x0 + 28, y0 + 606)
+        tw(Button(cv, "Применить", lambda: self.set_theme("custom"), 206, 40, "primary"), x0 + 246, y0 + 606)
         self.update_theme_ui()
         self.settings_tab(self.settings_page)
 
@@ -2787,6 +2934,13 @@ class App:
         if value:
             self.toast("Прицел не попадает в запись и скриншоты")
 
+    def set_start_in_tray(self, value):
+        if value and not TRAY_OK:
+            self.toast("Нужен модуль pystray (он уже есть в установленной версии)")
+            return
+        self.settings["start_in_tray"] = bool(value)
+        save_settings(self.settings)
+
     def set_offset(self, axis, value):
         self.settings["offset"][axis] = value
         self.overlay.dx, self.overlay.dy = self.settings["offset"]
@@ -2851,6 +3005,7 @@ class App:
             pass
         self.build_ui()
         self.select(self.selected, animate=False)
+        self._glass_last_pos = (self.root.winfo_rootx(), self.root.winfo_rooty())
         if self.xmas:
             self.start_snow()
         else:
@@ -2879,7 +3034,7 @@ class App:
             self.tray_icon.run_detached()
         self.root.withdraw()
         self.snow_show(False)
-        if not self.settings.get("tray_hint_shown"):
+        if not self.settings.get("tray_hint_shown") and not self.settings.get("start_in_tray"):
             self.settings["tray_hint_shown"] = True
             save_settings(self.settings)
             icon = self.tray_icon
@@ -2901,6 +3056,8 @@ class App:
         self.snow_show(True)
         self.root.lift()
         self.root.focus_force()
+        if self.glass_active:
+            self.root.after(150, self._refresh_glass)
 
     def quit_app(self):
         self.stop_tray()
